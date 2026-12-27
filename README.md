@@ -49,9 +49,9 @@ export KEYSTORE_PASS=change-me
 ./build.sh
 ```
 
-The output file is `out/AetherHSS.apk`. To sign with your own keystore file instead, point `SIGNING_PROPS` to a file outside the repository containing `storeFile`, `storePassword`, `keyAlias`, and `keyPassword`.
+The output file is `out/VeilBridge.apk`. To sign with your own keystore file instead, point `SIGNING_PROPS` to a file outside the repository containing `storeFile`, `storePassword`, `keyAlias`, and `keyPassword`.
 
-You can override build defaults with `VERSION_CODE` (`13`), `VERSION_NAME` (`0.3`), `MIN_SDK` (`29`), `TARGET_SDK` (`34`), and `ABIS` (`arm64-v8a`).
+You can override build defaults with `VERSION_CODE` (`1`), `VERSION_NAME` (`0.1`), `MIN_SDK` (`29`), `TARGET_SDK` (`34`), and `ABIS` (`arm64-v8a`).
 
 ## Run tests
 

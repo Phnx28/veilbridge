@@ -4,10 +4,10 @@
 #
 # Usage:  ./build.sh [PROJECT_DIR] [OUT_APK]
 #         PROJECT_DIR defaults to <this dir>/app
-#         OUT_APK     defaults to <this dir>/out/AetherHSS.apk
+#         OUT_APK     defaults to <this dir>/out/VeilBridge.apk
 #
 # Project layout (PROJECT_DIR):
-#   AndroidManifest.xml   required, package must be com.aetherhss.app
+#   AndroidManifest.xml   required, package must be io.github.phnx28.veilbridge
 #   res/                  aapt2 resources (layouts, drawables, values, ...)
 #   java/                 Java sources (any depth)
 #   libs/                 optional *.jar / *.aar dependencies (classes only)
@@ -23,9 +23,9 @@
 #   BUILD_TOOLS_VERSION              default 36.0.0
 #   API_LEVEL                        platform android.jar level, default 36
 #   MIN_SDK / TARGET_SDK             default 29 / 34
-#   VERSION_CODE / VERSION_NAME      default 13 / 0.3
+#   VERSION_CODE / VERSION_NAME      default 1 / 0.1
 #   ABIS                             default "arm64-v8a" (space-separated list)
-#   PACKAGE_NAME                     expected manifest package, default com.aetherhss.app
+#   PACKAGE_NAME                     expected manifest package, default io.github.phnx28.veilbridge
 #   JNI_DIR                          extra native libs dir with <abi>/*.so
 #                                    subdirs; default ../jniLibs, "none" disables
 #   JAVA_TARGET                      javac --release target, default 8
@@ -58,7 +58,7 @@ PROJECT_NAME="$(basename "$PROJECT")"
 if [ "$#" -ge 2 ] && [ -n "$2" ]; then
   OUT="$2"
 else
-  OUT="$ROOT/out/AetherHSS.apk"
+  OUT="$ROOT/out/VeilBridge.apk"
 fi
 case "$OUT" in
   /*) ;;
@@ -76,11 +76,11 @@ ANDROID_JAR="$SDK/platforms/android-$API_LEVEL/android.jar"
 
 MIN_SDK="${MIN_SDK:-29}"
 TARGET_SDK="${TARGET_SDK:-34}"
-VERSION_CODE="${VERSION_CODE:-13}"
-VERSION_NAME="${VERSION_NAME:-0.3}"
+VERSION_CODE="${VERSION_CODE:-1}"
+VERSION_NAME="${VERSION_NAME:-0.1}"
 ABIS="${ABIS:-arm64-v8a}"
 JNI_DIR="${JNI_DIR:-$ROOT/jniLibs}"
-EXPECTED_PACKAGE="${PACKAGE_NAME:-com.aetherhss.app}"
+EXPECTED_PACKAGE="${PACKAGE_NAME:-io.github.phnx28.veilbridge}"
 JAVA_SOURCE="${JAVA_SOURCE:-8}"
 JAVA_TARGET="${JAVA_TARGET:-8}"
 MERGE_TUNNEL_MANIFEST="${MERGE_TUNNEL_MANIFEST:-1}"
@@ -463,7 +463,7 @@ export KEYSTORE_PASS KEY_PASS
 
 PUBLISH_DIR="${PUBLISH_DIR:-none}"
 if [ "$PUBLISH_DIR" != "none" ] && { [ -d "$PUBLISH_DIR" ] || mkdir -p "$PUBLISH_DIR" 2>/dev/null; }; then
-  DEST="$PUBLISH_DIR/AetherHSS.apk"
+  DEST="$PUBLISH_DIR/VeilBridge.apk"
   if [ "$(readlink -f "$OUT")" != "$(readlink -f "$DEST")" ]; then
     TMP_DST="$DEST.tmp.$$"
     cp -f "$OUT" "$TMP_DST" && mv -f "$TMP_DST" "$DEST"

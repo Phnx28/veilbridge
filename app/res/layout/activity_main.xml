@@ -117,7 +117,7 @@
                 android:paddingRight="16dp"
                 android:paddingBottom="18dp">
 
-                <com.aetherhss.app.RoutePathView
+                <io.github.phnx28.veilbridge.RoutePathView
                     android:id="@+id/routePath"
                     android:layout_width="match_parent"
                     android:layout_height="match_parent"

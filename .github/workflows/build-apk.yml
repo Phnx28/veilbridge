@@ -71,7 +71,7 @@ jobs:
             export KEYSTORE_PASS="$(python3 -c 'import secrets; print(secrets.token_hex(32))')"
             export KEY_PASS="$KEYSTORE_PASS"
           fi
-          export VERSION_CODE="13"
+          export VERSION_CODE="1"
           if [[ "$GITHUB_REF" == refs/tags/v* ]]; then
             export VERSION_NAME="${GITHUB_REF_NAME#v}"
           fi
@@ -85,7 +85,7 @@ jobs:
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
           name: VeilBridge-arm64-v8a
-          path: out/AetherHSS.apk
+          path: out/VeilBridge.apk
           if-no-files-found: error
           retention-days: 30
 
@@ -109,7 +109,7 @@ jobs:
           TAG: ${{ github.ref_name }}
         run: |
           ASSET="out/VeilBridge-${TAG}-arm64-v8a.apk"
-          cp -f out/AetherHSS.apk "$ASSET"
+          cp -f out/VeilBridge.apk "$ASSET"
           gh release create "$TAG" "$ASSET" \
             --title "VeilBridge ${TAG}" \
             --generate-notes

@@ -10,7 +10,7 @@ import tempfile
 import urllib.request
 
 ROOT = pathlib.Path(__file__).resolve().parents[1]
-APP = ROOT / "app" / "java" / "com" / "aetherhss" / "app"
+APP = ROOT / "app" / "java" / "io" / "github" / "phnx28" / "veilbridge"
 JSON_URL = "https://repo.maven.apache.org/maven2/org/json/json/20240303/json-20240303.jar"
 JSON_SHA256 = "3cf6cd6892e32e2b4c1c39e0f52f5248a2f5b37646fdfbb79a66b46b618414ed"
 
@@ -43,7 +43,7 @@ def main() -> int:
 
         subprocess.run([javac, "--release", "8", "-encoding", "UTF-8", "-cp", str(jar), "-d", str(out)] + sources,
                        check=True, timeout=120)
-        subprocess.run([java, "-cp", f"{out}{os.pathsep}{jar}", "com.aetherhss.app.PureUnitTests"],
+        subprocess.run([java, "-cp", f"{out}{os.pathsep}{jar}", "io.github.phnx28.veilbridge.PureUnitTests"],
                        check=True, timeout=90)
     print("All VeilBridge pure JVM tests passed.")
     return 0
