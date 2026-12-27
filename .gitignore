@@ -1,0 +1,21 @@
+# Build outputs and local state
+.build/
+out/
+*.apk
+*.idsig
+*.keystore
+*.jks
+signing.properties
+local.properties
+
+# Extracted / downloaded build dependencies
+lib/tunnel/
+lib/androidx/*.jar
+app/libs/*.jar
+
+# IDE and Python
+.idea/
+*.iml
+__pycache__/
+*.pyc
+.env

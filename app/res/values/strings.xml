@@ -1,0 +1,30 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">VeilBridge</string>
+    <string name="aether_bridge">Hotspot Shield over Aether</string>
+
+    <string name="nav_tunnel">Tunnel</string>
+    <string name="nav_servers">Servers</string>
+    <string name="nav_settings">Settings</string>
+    <string name="nav_account">Account</string>
+
+    <string name="disconnected">Disconnected</string>
+    <string name="route_standing_by">Ready</string>
+    <string name="connecting">Connecting…</string>
+    <string name="connected">Protected</string>
+    <string name="connection_failed">Interrupted</string>
+    <string name="not_signed_in">Account required</string>
+    <string name="no_account_hint"></string>
+    <string name="tap_connect"></string>
+    <string name="start_route">Connect</string>
+    <string name="cancel_connection">Cancel</string>
+    <string name="disconnect">Disconnect</string>
+    <string name="try_again">Retry</string>
+    <string name="add_account">Add account</string>
+
+    <string name="aether_engine">Aether MASQUE</string>
+    <string name="account">Account</string>
+    <string name="settings">Settings</string>
+    <string name="servers">Servers</string>
+    <string name="view_log">Log</string>
+</resources>

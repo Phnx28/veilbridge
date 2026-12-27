@@ -1,0 +1,148 @@
+<?xml version="1.0" encoding="utf-8"?>
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    android:id="@+id/bottomNav"
+    android:layout_width="match_parent"
+    android:layout_height="wrap_content"
+    android:background="@color/nav_bg"
+    android:orientation="vertical">
+
+
+
+    <LinearLayout
+        android:layout_width="match_parent"
+        android:layout_height="72dp"
+        android:baselineAligned="false"
+        android:orientation="horizontal"
+        android:paddingLeft="6dp"
+        android:paddingRight="6dp">
+
+        <LinearLayout
+            android:id="@+id/navTunnel"
+            style="@style/BottomNavTab"
+            android:contentDescription="@string/nav_tunnel">
+
+            <FrameLayout
+                android:id="@+id/pillTunnel"
+                android:layout_width="52dp"
+                android:layout_height="28dp"
+                android:foregroundGravity="center">
+
+                <ImageView
+                    android:id="@+id/icTunnel"
+                    android:layout_width="20dp"
+                    android:layout_height="20dp"
+                    android:layout_gravity="center"
+                    android:importantForAccessibility="no"
+                    android:src="@drawable/ic_tunnel" />
+            </FrameLayout>
+
+            <TextView
+                android:id="@+id/lblTunnel"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="4dp"
+                android:ellipsize="end"
+                android:maxLines="1"
+                android:text="@string/nav_tunnel"
+                android:fontFamily="@font/bevietnampro_medium"
+                android:textColor="@color/nav_inactive_ink"
+                android:textSize="12sp" />
+        </LinearLayout>
+
+        <LinearLayout
+            android:id="@+id/navServers"
+            style="@style/BottomNavTab"
+            android:contentDescription="@string/nav_servers">
+
+            <FrameLayout
+                android:id="@+id/pillServers"
+                android:layout_width="52dp"
+                android:layout_height="28dp">
+
+                <ImageView
+                    android:id="@+id/icServers"
+                    android:layout_width="20dp"
+                    android:layout_height="20dp"
+                    android:layout_gravity="center"
+                    android:importantForAccessibility="no"
+                    android:src="@drawable/ic_globe" />
+            </FrameLayout>
+
+            <TextView
+                android:id="@+id/lblServers"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="4dp"
+                android:ellipsize="end"
+                android:maxLines="1"
+                android:text="@string/nav_servers"
+                android:fontFamily="@font/bevietnampro_medium"
+                android:textColor="@color/nav_inactive_ink"
+                android:textSize="12sp" />
+        </LinearLayout>
+
+        <LinearLayout
+            android:id="@+id/navSettings"
+            style="@style/BottomNavTab"
+            android:contentDescription="@string/nav_settings">
+
+            <FrameLayout
+                android:id="@+id/pillSettings"
+                android:layout_width="52dp"
+                android:layout_height="28dp">
+
+                <ImageView
+                    android:id="@+id/icSettings"
+                    android:layout_width="20dp"
+                    android:layout_height="20dp"
+                    android:layout_gravity="center"
+                    android:importantForAccessibility="no"
+                    android:src="@drawable/ic_settings" />
+            </FrameLayout>
+
+            <TextView
+                android:id="@+id/lblSettings"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="4dp"
+                android:ellipsize="end"
+                android:maxLines="1"
+                android:text="@string/nav_settings"
+                android:fontFamily="@font/bevietnampro_medium"
+                android:textColor="@color/nav_inactive_ink"
+                android:textSize="12sp" />
+        </LinearLayout>
+
+        <LinearLayout
+            android:id="@+id/navAccount"
+            style="@style/BottomNavTab"
+            android:contentDescription="@string/nav_account">
+
+            <FrameLayout
+                android:id="@+id/pillAccount"
+                android:layout_width="52dp"
+                android:layout_height="28dp">
+
+                <ImageView
+                    android:id="@+id/icAccount"
+                    android:layout_width="20dp"
+                    android:layout_height="20dp"
+                    android:layout_gravity="center"
+                    android:importantForAccessibility="no"
+                    android:src="@drawable/ic_person" />
+            </FrameLayout>
+
+            <TextView
+                android:id="@+id/lblAccount"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="4dp"
+                android:ellipsize="end"
+                android:maxLines="1"
+                android:text="@string/nav_account"
+                android:fontFamily="@font/bevietnampro_medium"
+                android:textColor="@color/nav_inactive_ink"
+                android:textSize="12sp" />
+        </LinearLayout>
+    </LinearLayout>
+</LinearLayout>

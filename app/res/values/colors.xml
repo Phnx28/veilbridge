@@ -1,0 +1,72 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- #131212 is the ground. Component surfaces are darker or lighter neutral shades. -->
+    <color name="bg_top">#131212</color>
+    <color name="bg_mid">#131212</color>
+    <color name="bg_bottom">#0E0E0E</color>
+    <color name="nav_bg">#0B0B0B</color>
+    <color name="nav_active_pill">#34302E</color>
+    <color name="nav_active_ink">#F5F1EC</color>
+    <color name="nav_inactive_ink">#A79D95</color>
+
+    <color name="surface">#1C1A1A</color>
+    <color name="surface_raised">#262322</color>
+    <color name="surface_input">#101010</color>
+    <color name="surface_pressed">#302C2A</color>
+    <color name="surface_focused">#292625</color>
+    <color name="surface_disabled">#171515</color>
+    <color name="card">#1C1A1A</color>
+
+    <color name="accent">#D2C3B5</color>
+    <color name="accent_dark">#8E7F74</color>
+    <color name="accent_text">#E2D6CC</color>
+    <color name="action">#C7B39F</color>
+    <color name="action_pressed">#A58E7B</color>
+    <color name="action_focused">#DCCFC2</color>
+    <color name="on_accent">#131212</color>
+
+    <color name="cta_connect">#9CCFA9</color>
+    <color name="cta_connect_pressed">#76AE87</color>
+    <color name="cta_connect_focused">#B9E2C4</color>
+    <color name="cta_connect_ink">#131212</color>
+    <color name="cta_connecting">#D8B77E</color>
+    <color name="cta_connecting_pressed">#B8955E</color>
+    <color name="cta_connecting_focused">#E9CD98</color>
+    <color name="cta_connecting_ink">#131212</color>
+    <color name="cta_error">#D98F8F</color>
+    <color name="cta_error_pressed">#B96F76</color>
+    <color name="cta_error_focused">#EDA9A9</color>
+    <color name="cta_error_ink">#131212</color>
+
+    <color name="connected">#B2D8BC</color>
+    <color name="connected_rail">#9CCFA9</color>
+    <color name="connected_surface">#1D2A22</color>
+    <color name="connecting">#D8B77E</color>
+    <color name="connecting_text">#E8C98F</color>
+    <color name="connecting_surface">#2B2418</color>
+    <color name="disconnected">#A79D95</color>
+    <color name="rail_idle">#857A75</color>
+
+    <color name="danger">#E3A3A3</color>
+    <color name="danger_text">#F0B8B8</color>
+    <color name="danger_surface">#321F22</color>
+    <color name="danger_surface_focused">#452A2E</color>
+
+    <color name="code_bg">#2B2725</color>
+    <color name="code_ink">#F0E7DE</color>
+    <color name="pill_bg">#211E1D</color>
+
+    <color name="text">#F5F1EC</color>
+    <color name="text_dim">#C9BFB6</color>
+    <color name="text_muted">#A79D95</color>
+    <color name="text_disabled">#8E837E</color>
+    <color name="white">#FFFFFF</color>
+
+    <color name="ripple_light">#33F5F1EC</color>
+    <color name="ripple_on_accent">#33131212</color>
+    <color name="row_selected">#38302C</color>
+    <!-- Translucent btn_ghost state fills keep the route visible behind the stop rows. -->
+    <color name="ghost_selected">#8038302C</color>
+    <color name="ghost_focused">#80292625</color>
+    <color name="ghost_pressed">#80302C2A</color>
+</resources>

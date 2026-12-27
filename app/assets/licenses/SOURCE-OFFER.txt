@@ -1,0 +1,19 @@
+VeilBridge engine provenance and corresponding source
+
+This app can download and bundle CluvexStudio Aether v2.5.0 (packaged as lib/arm64-v8a/libaether.so)
+and the WireGuard Android tunnel backend (libwg-go).
+
+Aether v2.5.0:
+- Upstream project: https://github.com/CluvexStudio/Aether
+- Release tag: v2.5.0
+- Release archive: https://github.com/CluvexStudio/Aether/releases/download/v2.5.0/aether-android-arm64.tar.gz
+- Expected libaether.so SHA-256: 116ba398d5fd83fd95732293a233ba5a5c25753620f1678ccbd096501cef72a1
+- License: AGPL-3.0 (see aether-LICENSE.txt) and upstream third-party notices (THIRD-PARTY-NOTICES.txt).
+
+Complete Corresponding Source for unmodified upstream Aether v2.5.0 is available from the upstream
+repository and release tag linked above. This project downloads unmodified upstream release binaries
+and does not modify the engine.
+
+VeilBridge is an independent project and is not affiliated with or endorsed by CluvexStudio or Cloudflare.
+"Aether" is a trademark of CluvexStudio and is used here only to describe interoperability with that engine.
+WireGuard is licensed under Apache-2.0.
