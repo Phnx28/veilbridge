@@ -12,6 +12,7 @@ import java.util.Arrays;
 import java.util.HashMap;
 import java.util.Locale;
 import java.util.Map;
+import java.util.TreeMap;
 import javax.net.ssl.SSLParameters;
 import javax.net.ssl.SSLSocket;
 import javax.net.ssl.SSLSocketFactory;
@@ -85,7 +86,7 @@ final class Http {
 
             StringBuilder head = new StringBuilder();
             head.append(method).append(' ').append(path).append(" HTTP/1.1\r\n");
-            Map<String, String> h = new HashMap<>();
+            Map<String, String> h = new TreeMap<>(String.CASE_INSENSITIVE_ORDER);
             h.put("Host", port == 443 ? host : host + ":" + port);
             h.put("User-Agent", "okhttp/4.12.0");
             h.put("Connection", "close");
@@ -143,13 +144,21 @@ final class Http {
         }
     }
 
-    private static Map<String, String> parseHeaderMap(String head) {
+    private static Map<String, String> parseHeaderMap(String head) throws IOException {
         Map<String, String> map = new HashMap<>();
         String[] lines = head.split("\r\n");
         for (int i = 1; i < lines.length; i++) {
             int c = lines[i].indexOf(':');
-            if (c > 0) map.put(lines[i].substring(0, c).trim().toLowerCase(Locale.US),
-                    lines[i].substring(c + 1).trim());
+            if (c <= 0) continue;
+            String k = lines[i].substring(0, c).trim().toLowerCase(Locale.US);
+            String v = lines[i].substring(c + 1).trim();
+            if ("content-length".equals(k)) {
+                String prev = map.get(k);
+                if (prev != null && !prev.equals(v)) {
+                    throw new IOException("conflicting Content-Length headers");
+                }
+            }
+            map.put(k, v);
         }
         return map;
     }
@@ -175,8 +184,16 @@ final class Http {
         catch (NumberFormatException e) { throw new IOException("bad HTTP status code"); }
         for (int i = 1; i < lines.length; i++) {
             int c = lines[i].indexOf(':');
-            if (c > 0) r.headers.put(lines[i].substring(0, c).trim().toLowerCase(Locale.US),
-                    lines[i].substring(c + 1).trim());
+            if (c <= 0) continue;
+            String k = lines[i].substring(0, c).trim().toLowerCase(Locale.US);
+            String v = lines[i].substring(c + 1).trim();
+            if ("content-length".equals(k)) {
+                String prev = r.headers.get(k);
+                if (prev != null && !prev.equals(v)) {
+                    throw new IOException("conflicting Content-Length headers");
+                }
+            }
+            r.headers.put(k, v);
         }
         int bodyStart = sep + 4;
         int avail = dataLen - bodyStart;
@@ -236,6 +253,7 @@ final class Http {
             out.write(data, i, (int) size);
             i += (int) size;
             if (i + 2 > n) throw new IOException("truncated chunk terminator");
+            if (data[i] != '\r' || data[i + 1] != '\n') throw new IOException("bad chunk terminator");
             i += 2;
         }
         throw new IOException("unterminated chunked body");

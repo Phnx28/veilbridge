@@ -7,6 +7,7 @@ import java.net.InetAddress;
 import java.net.InetSocketAddress;
 import java.net.Socket;
 import java.net.UnknownHostException;
+import java.nio.channels.SocketChannel;
 
 /** Minimal SOCKS5 client helpers (CONNECT and UDP ASSOCIATE) for Aether. */
 final class Socks5 {
@@ -134,10 +135,11 @@ final class Socks5 {
         }
     }
 
-    /** UDP ASSOCIATE: returns {Socket control, String relayHost, int relayPort}. */
+    /** UDP ASSOCIATE: returns {SocketChannel control, String relayHost, int relayPort}. */
     static Object[] udpAssociate(String proxyHost, int proxyPort, int timeoutMs) throws IOException {
-        Socket s = new Socket();
+        SocketChannel ch = SocketChannel.open();
         try {
+            Socket s = ch.socket();
             s.connect(new InetSocketAddress(proxyHost, proxyPort), timeoutMs);
             s.setSoTimeout(timeoutMs);
             handshake(s);
@@ -151,9 +153,9 @@ final class Socks5 {
             }
             String relay = (String) r[1];
             if ("0.0.0.0".equals(relay) || "::".equals(relay)) relay = proxyHost;
-            return new Object[]{s, relay, r[2]};
+            return new Object[]{ch, relay, r[2]};
         } catch (IOException e) {
-            try { s.close(); } catch (IOException ignored) {}
+            try { ch.close(); } catch (IOException ignored) {}
             throw e;
         }
     }

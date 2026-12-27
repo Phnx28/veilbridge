@@ -9,6 +9,8 @@ import java.util.Map;
 
 /** Minimal protobuf wire helpers (encode + parse). */
 final class Proto {
+    private static final int MAX_FIELDS = 16384;
+    private static final long MAX_FIELD_NUMBER = 0x1fffffffL;
     private Proto() {}
 
     static byte[] varint(long v) {
@@ -79,7 +81,9 @@ final class Proto {
         Map<Integer, List<Field>> out = new HashMap<>();
         int i = 0;
         int n = data.length;
+        int fields = 0;
         while (i < n) {
+            if (++fields > MAX_FIELDS) throw new IllegalArgumentException("too many protobuf fields");
             long key = 0;
             int shift = 0;
             while (true) {
@@ -91,7 +95,11 @@ final class Proto {
                 shift += 7;
                 if ((b & 0x80) == 0) break;
             }
-            int field = (int) (key >>> 3);
+            long fieldLong = key >>> 3;
+            if (fieldLong <= 0 || fieldLong > MAX_FIELD_NUMBER) {
+                throw new IllegalArgumentException("bad protobuf field number");
+            }
+            int field = (int) fieldLong;
             int wire = (int) (key & 7);
             Field f;
             if (wire == 0) {

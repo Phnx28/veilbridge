@@ -138,14 +138,14 @@
                         <LinearLayout
                             android:layout_width="40dp"
                             android:layout_height="match_parent"
-                            android:gravity="left"
+                            android:gravity="start"
                             android:orientation="vertical">
 
                             <View
                                 android:id="@+id/nodeDevice"
                                 android:layout_width="16dp"
                                 android:layout_height="16dp"
-                                android:layout_marginLeft="2dp"
+                                android:layout_marginStart="2dp"
                                 android:layout_marginTop="3dp"
                                 android:background="@drawable/node_dot" />
                         </LinearLayout>
@@ -216,14 +216,14 @@
                         <LinearLayout
                             android:layout_width="40dp"
                             android:layout_height="match_parent"
-                            android:gravity="left"
+                            android:gravity="start"
                             android:orientation="vertical">
 
                             <View
                                 android:id="@+id/nodeBridge"
                                 android:layout_width="16dp"
                                 android:layout_height="16dp"
-                                android:layout_marginLeft="20dp"
+                                android:layout_marginStart="20dp"
                                 android:layout_marginTop="3dp"
                                 android:background="@drawable/node_dot" />
                         </LinearLayout>
@@ -271,7 +271,7 @@
                                 style="@style/CodeBadge"
                                 android:layout_width="wrap_content"
                                 android:layout_height="wrap_content"
-                                android:text="H2" />
+                                android:text="H3" />
 
                             <ImageView
                                 android:layout_width="16dp"
@@ -296,14 +296,14 @@
                         <LinearLayout
                             android:layout_width="40dp"
                             android:layout_height="match_parent"
-                            android:gravity="left"
+                            android:gravity="start"
                             android:orientation="vertical">
 
                             <View
                                 android:id="@+id/nodeHss"
                                 android:layout_width="16dp"
                                 android:layout_height="16dp"
-                                android:layout_marginLeft="2dp"
+                                android:layout_marginStart="2dp"
                                 android:layout_marginTop="3dp"
                                 android:background="@drawable/node_dot" />
                         </LinearLayout>
@@ -376,14 +376,14 @@
                         <LinearLayout
                             android:layout_width="40dp"
                             android:layout_height="wrap_content"
-                            android:gravity="left"
+                            android:gravity="start"
                             android:orientation="vertical">
 
                             <View
                                 android:id="@+id/nodeExit"
                                 android:layout_width="16dp"
                                 android:layout_height="16dp"
-                                android:layout_marginLeft="20dp"
+                                android:layout_marginStart="20dp"
                                 android:layout_marginTop="3dp"
                                 android:background="@drawable/node_dot" />
                         </LinearLayout>

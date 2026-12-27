@@ -125,19 +125,14 @@ final class PartnerApi {
      * Prevents path/port/userinfo injection while allowing legitimate server
      * hostnames like "vpn.example.com".
      */
-    private boolean isValidCredentialHost(String address) {
+    static boolean isValidCredentialHost(String address) {
         if (address == null || address.isEmpty()) return false;
         if (address.contains("/") || address.contains(":") || address.contains("@")
                 || address.contains("?") || address.contains("#")) return false;
         if (address.matches("[0-9.]+")) {
-            try {
-                return address.equals(InetAddress.getByName(address).getHostAddress());
-            } catch (UnknownHostException e) {
-                return false;
-            }
+            return EliteApi.isPublicIpv4(address);
         }
-        if (address.length() > 253) return false;
-        return address.matches("[A-Za-z0-9]([A-Za-z0-9-]{0,61}[A-Za-z0-9])?(\\.[A-Za-z0-9]([A-Za-z0-9-]{0,61}[A-Za-z0-9])?)*");
+        return EliteApi.isValidDomain(address);
     }
 
     /** POST https://<server>/wireguard/connect; preferredAddress is tried first. */

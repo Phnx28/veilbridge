@@ -41,6 +41,7 @@ public final class MainActivity extends Activity implements TunnelManager.Listen
     private Prefs prefs;
     private String versionName = "";
     private final ArrayDeque<LogEntry> logEntries = new ArrayDeque<>();
+    private final SimpleDateFormat logTimeFmt = new SimpleDateFormat("HH:mm:ss", Locale.US);
     private String lastLogMessage = "";
     private boolean renderedOnce;
     private boolean renderedOnceNotify;
@@ -101,6 +102,7 @@ public final class MainActivity extends Activity implements TunnelManager.Listen
         errorPanel = findViewById(R.id.errorPanel);
 
         BottomNav.attach(this, BottomNav.TAB_TUNNEL);
+        BottomNav.applyEdgeToEdge(this);
         animatePress(btnConnect);
 
         btnConnect.setOnClickListener(v -> onConnectClick());
@@ -176,8 +178,6 @@ public final class MainActivity extends Activity implements TunnelManager.Listen
         super.onResume();
         BottomNav.attach(this, BottomNav.TAB_TUNNEL);
         manager.setListener(this);
-        populateRouteMeta(prefs.mode());
-        render(manager.state(), manager.message(), manager.detail());
     }
 
     @Override
@@ -186,16 +186,18 @@ public final class MainActivity extends Activity implements TunnelManager.Listen
         manager.setListener(null);
     }
 
-    private void populateRouteMeta(String modeKey) {
+    private void populateRouteMeta(String modeKey, boolean useActiveSnapshot) {
         String safeMode = (modeKey == null || modeKey.isEmpty()) ? prefs.mode() : modeKey;
-        tvStopBridgeMeta.setText(prefs.sni());
+        String sni = useActiveSnapshot && !manager.activeSni().isEmpty() ? manager.activeSni() : prefs.sni();
+        String scan = useActiveSnapshot && !manager.activeScan().isEmpty() ? manager.activeScan() : prefs.scan();
+        tvStopBridgeMeta.setText(sni);
         badgeBridge.setText(Modes.modeShort(safeMode).toUpperCase(Locale.US));
 
-        tvStopHssMeta.setText("WireGuard · " + Modes.scanLabel(prefs.scan()));
+        tvStopHssMeta.setText("WireGuard · " + Modes.scanLabel(scan));
         badgeHss.setText("WG");
 
-        String rawName = prefs.location();
-        String exitLabel = prefs.locationLabel();
+        String rawName = useActiveSnapshot ? manager.activeLocation() : prefs.location();
+        String exitLabel = useActiveSnapshot ? manager.activeLocationLabel() : prefs.locationLabel();
         String display = exitLabel;
         if (display == null || display.isEmpty()) {
             display = (rawName == null || rawName.isEmpty()) ? "Automatic" : rawName;
@@ -205,9 +207,9 @@ public final class MainActivity extends Activity implements TunnelManager.Listen
         setLocationBadge(badgeExit, rawName, exitLabel, split);
     }
 
-    private void setExitMeta(String extra) {
-        String rawName = prefs.location();
-        String exitLabel = prefs.locationLabel();
+    private void setExitMeta(String extra, boolean useActiveSnapshot) {
+        String rawName = useActiveSnapshot ? manager.activeLocation() : prefs.location();
+        String exitLabel = useActiveSnapshot ? manager.activeLocationLabel() : prefs.locationLabel();
         String display = exitLabel;
         if (display == null || display.isEmpty()) {
             display = (rawName == null || rawName.isEmpty()) ? "Automatic" : rawName;
@@ -226,6 +228,12 @@ public final class MainActivity extends Activity implements TunnelManager.Listen
             tvTunnel.setText(line);
             tvTunnel.setVisibility(View.VISIBLE);
         }
+    }
+
+    private boolean settingsDiverged() {
+        return !prefs.sni().equals(manager.activeSni())
+                || !prefs.scan().equals(manager.activeScan())
+                || !prefs.location().equals(manager.activeLocation());
     }
 
     private void setLocationBadge(TextView badge, String rawName, String label, String[] split) {
@@ -343,7 +351,7 @@ public final class MainActivity extends Activity implements TunnelManager.Listen
         if (label.equals(lastLogMessage)) return;
         lastLogMessage = label;
         if (logEntries.size() >= 6) logEntries.removeFirst();
-        String time = new SimpleDateFormat("HH:mm:ss", Locale.US).format(new Date());
+        String time = logTimeFmt.format(new Date());
         logEntries.addLast(new LogEntry(time, label, failed));
     }
 
@@ -369,7 +377,7 @@ public final class MainActivity extends Activity implements TunnelManager.Listen
 
             View dot = new View(this);
             LinearLayout.LayoutParams dlp = new LinearLayout.LayoutParams(dp(7), dp(7));
-            dlp.rightMargin = dp(9);
+            dlp.setMarginEnd(dp(9));
             dot.setLayoutParams(dlp);
             dot.setBackgroundResource(R.drawable.dot_circle);
             dot.setBackgroundTintList(ColorStateList.valueOf(
@@ -392,10 +400,10 @@ public final class MainActivity extends Activity implements TunnelManager.Listen
 
     private void render(TunnelManager.State state, String main, String detail) {
         boolean noAccount = !prefs.hasAccount();
-        String shownMode = (state == TunnelManager.State.CONNECTED || state == TunnelManager.State.CONNECTING)
-                && !prefs.activeMode().isEmpty() ? prefs.activeMode() : prefs.mode();
+        boolean active = state == TunnelManager.State.CONNECTED || state == TunnelManager.State.CONNECTING;
+        String shownMode = active && !prefs.activeMode().isEmpty() ? prefs.activeMode() : prefs.mode();
         String d = detail == null ? "" : detail.trim();
-        populateRouteMeta(shownMode);
+        populateRouteMeta(shownMode, active);
         if (state != TunnelManager.State.ERROR) hidePanel(errorPanel);
         if (state != TunnelManager.State.CONNECTING && state != TunnelManager.State.ERROR) hidePanel(connectLog);
         tvStatus.setTextColor(getColor(R.color.text));
@@ -405,11 +413,11 @@ public final class MainActivity extends Activity implements TunnelManager.Listen
             setStatusBadge("Protected", R.color.connected_rail);
             tvStatus.setText(R.string.connected);
             tvStatus.setTextColor(getColor(R.color.connected));
-            setSub("");
+            setSub(settingsDiverged() ? "Reconnect to apply new settings" : "");
             String ip = "";
             int sep = d.lastIndexOf(" · ");
             if (sep > 0) ip = d.substring(sep + 3).trim();
-            setExitMeta(ip);
+            setExitMeta(ip, true);
             setRail(R.color.connected_rail, R.color.connected_rail, R.color.connected_rail,
                     R.color.connected_rail, R.color.connected_rail, R.color.connected_rail, R.color.connected_rail);
             applyButton(R.string.disconnect, R.drawable.btn_connect_on, R.color.danger_text);
@@ -427,7 +435,7 @@ public final class MainActivity extends Activity implements TunnelManager.Listen
             tvStatus.setTextColor(getColor(R.color.connecting_text));
             String phase = d.isEmpty() ? "Starting Aether engine" : d;
             setSub(phase);
-            setExitMeta("");
+            setExitMeta("", true);
             setRail(
                     R.color.connected_rail,
                     stage >= 1 ? R.color.connected_rail : R.color.accent,
@@ -461,7 +469,7 @@ public final class MainActivity extends Activity implements TunnelManager.Listen
                 errorActionTarget = () -> LogDialog.show(this, "VeilBridge log");
             }
             showWithEntrance(errorPanel, dp(6), renderedOnce);
-            setExitMeta("");
+            setExitMeta("", false);
             setRail(R.color.white, R.color.accent, R.color.danger,
                     R.color.danger, R.color.danger, R.color.rail_idle, R.color.rail_idle);
             addLog(raw, true);
@@ -472,7 +480,7 @@ public final class MainActivity extends Activity implements TunnelManager.Listen
             setStatusBadge("No account", R.color.connecting);
             tvStatus.setText(R.string.not_signed_in);
             setSub("");
-            setExitMeta("");
+            setExitMeta("", false);
             setRail(R.color.white, R.color.rail_idle, R.color.rail_idle,
                     R.color.rail_idle, R.color.rail_idle, R.color.rail_idle, R.color.rail_idle);
             applyButton(R.string.add_account, R.drawable.btn_primary, R.color.on_accent);
@@ -483,7 +491,7 @@ public final class MainActivity extends Activity implements TunnelManager.Listen
             setStatusBadge("Idle", R.color.connecting);
             tvStatus.setText(R.string.route_standing_by);
             setSub("");
-            setExitMeta("");
+            setExitMeta("", false);
             setRail(R.color.white, R.color.accent, R.color.accent,
                     R.color.connecting, R.color.connecting, R.color.rail_idle, R.color.connected_rail);
             applyButton(R.string.start_route, R.drawable.btn_connect_idle, R.color.cta_connect_ink);

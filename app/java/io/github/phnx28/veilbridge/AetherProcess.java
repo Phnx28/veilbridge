@@ -2,10 +2,15 @@ package io.github.phnx28.veilbridge;
 
 import android.content.Context;
 
+import java.io.BufferedReader;
 import java.io.File;
+import java.io.FileOutputStream;
 import java.io.IOException;
+import java.io.InputStreamReader;
 import java.io.InterruptedIOException;
+import java.io.OutputStreamWriter;
 import java.io.RandomAccessFile;
+import java.io.Writer;
 import java.net.InetSocketAddress;
 import java.net.ServerSocket;
 import java.net.Socket;
@@ -17,6 +22,7 @@ import java.util.HashSet;
 import java.util.List;
 import java.util.Set;
 import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicReference;
 import java.util.function.BooleanSupplier;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
@@ -29,7 +35,6 @@ final class AetherProcess {
     private static final String TAG = "HssAether";
     static final String HOST = "127.0.0.1";
     static final int PORT = 1819;
-    private static final int HTTP_PORT_DEFAULT = 1820;
     private static final long PINNED_PEER_WAIT_MS = 25000L;
     private static final Pattern MASQUE_TRANSPORT_PEER = Pattern.compile(
             "MASQUE transport:\\s+HTTP/(?:2|3)\\s+\\([^)]*\\)\\s+to\\s+(\\d{1,3}(?:\\.\\d{1,3}){3}:\\d{1,5})\\b");
@@ -47,7 +52,7 @@ final class AetherProcess {
     private int epoch;
     private final Set<String> owners = new HashSet<>();
     private final int socksPort;
-    private final int httpPort;
+    private final Object logLock = new Object();
 
     static synchronized AetherProcess shared(Context ctx) {
         if (sharedInstance == null) {
@@ -60,13 +65,9 @@ final class AetherProcess {
     AetherProcess(Context ctx) {
         this.ctx = ctx.getApplicationContext();
         this.socksPort = freeLoopbackPort(PORT);
-        int h = freeLoopbackPort(HTTP_PORT_DEFAULT);
-        if (h == socksPort) h = freeLoopbackPort(HTTP_PORT_DEFAULT + 1);
-        this.httpPort = h;
     }
 
     int socksPort() { return socksPort; }
-    int httpPort() { return httpPort; }
     String activeMode() { return activeMode; }
     boolean childAlive() { Process p = proc; return p != null && p.isAlive(); }
 
@@ -137,11 +138,11 @@ final class AetherProcess {
     }
 
     /** Clean curated argv: bridge transport, SNI, search depth, optional pinned peer and knobs. */
-    static List<String> buildArgsForMode(String mode, Prefs p, int socksPort, int httpPort) {
-        return buildArgsForMode(mode, p, socksPort, httpPort, null);
+    static List<String> buildArgsForMode(String mode, Prefs p, int socksPort) {
+        return buildArgsForMode(mode, p, socksPort, null);
     }
 
-    static List<String> buildArgsForMode(String mode, Prefs p, int socksPort, int httpPort, String pinnedPeer) {
+    static List<String> buildArgsForMode(String mode, Prefs p, int socksPort, String pinnedPeer) {
         List<String> a = new ArrayList<>();
         if ("h3".equals(mode)) a.addAll(Arrays.asList("--masque", "--h3"));
         else a.addAll(Arrays.asList("--masque", "--h2"));
@@ -159,7 +160,7 @@ final class AetherProcess {
             a.add("--masque-sni");
             a.add(sni.trim());
         }
-        if (p.noize() != null && !p.noize().isEmpty()) {
+        if ("h3".equals(mode) && p.noize() != null && !p.noize().isEmpty()) {
             a.add("--noize");
             a.add(p.noize());
         }
@@ -167,20 +168,18 @@ final class AetherProcess {
             a.add("--exit-loc");
             a.add(p.exitLoc());
         }
-        if (p.fragmentHello()) a.add("--fragment");
+        if ("h2".equals(mode) && p.fragmentHello()) a.add("--fragment");
         a.add("--bind");
         a.add(HOST + ":" + socksPort);
-        a.add("--http-proxy");
-        a.add(HOST + ":" + httpPort);
         return a;
     }
 
     static List<String> candidateModes(Prefs p) {
         List<String> s = new ArrayList<>();
         String m = p.mode();
-        if ("h3".equals(m)) s.add("h3"); // pinned H3
-        else if ("auto".equals(m)) { s.add("h2"); s.add("h3"); }
-        else s.add("h2"); // default and pinned H2
+        if ("h2".equals(m)) s.add("h2"); // pinned H2
+        else if ("auto".equals(m)) { s.add("h3"); s.add("h2"); }
+        else s.add("h3"); // default and pinned H3
         return s;
     }
 
@@ -208,7 +207,7 @@ final class AetherProcess {
                 if (tryPinned) {
                     List<String> pinnedArgs = new ArrayList<>();
                     pinnedArgs.add(binary());
-                    pinnedArgs.addAll(buildArgsForMode(m, p, socksPort, httpPort, savedPeer));
+                    pinnedArgs.addAll(buildArgsForMode(m, p, socksPort, savedPeer));
                     try {
                         Logx.i(TAG, "reconnecting to saved MASQUE " + m + " peer " + savedPeer);
                         ensureMode(pinnedArgs, modeKey, m, cancelled, Math.min(perModeWaitMs, PINNED_PEER_WAIT_MS), p);
@@ -229,7 +228,7 @@ final class AetherProcess {
                 }
                 List<String> args = new ArrayList<>();
                 args.add(binary());
-                args.addAll(buildArgsForMode(m, p, socksPort, httpPort));
+                args.addAll(buildArgsForMode(m, p, socksPort));
                 try {
                     ensureMode(args, modeKey, m, cancelled, perModeWaitMs, p);
                     activeMode = m;
@@ -275,7 +274,7 @@ final class AetherProcess {
 
     private List<String> baseProfileArgs(Prefs p) {
         // Exclude transport flag when comparing profile options; per-mode key adds transport explicitly.
-        List<String> all = buildArgsForMode("h2", p, socksPort, httpPort);
+        List<String> all = buildArgsForMode("h2", p, socksPort);
         List<String> out = new ArrayList<>();
         for (int i = 0; i < all.size(); i++) {
             String s = all.get(i);
@@ -293,10 +292,12 @@ final class AetherProcess {
     }
 
     private boolean isHealthyMatching(String modeKey) {
+        boolean matches;
         synchronized (lock) {
             Process cur = proc;
-            return cur != null && cur.isAlive() && modeKey.equals(runningArgsKey) && socksReady(socksPort, 800);
+            matches = cur != null && cur.isAlive() && modeKey.equals(runningArgsKey);
         }
+        return matches && socksReady(socksPort, 800);
     }
 
     static boolean isValidIpv4Port(String peer) {
@@ -331,34 +332,41 @@ final class AetherProcess {
         return found;
     }
 
-    private String readLogFrom(long offset) {
-        File f = aetherLog();
-        if (!f.isFile()) return "";
-        try (RandomAccessFile raf = new RandomAccessFile(f, "r")) {
-            long len = raf.length();
-            if (len <= 0) return "";
-            long start = offset <= len ? offset : 0L;
-            long toRead = Math.min(len - start, 64 * 1024L);
-            if (len - start > toRead) start = len - toRead;
-            raf.seek(start);
-            byte[] b = new byte[(int) toRead];
-            raf.readFully(b);
-            return new String(b, StandardCharsets.UTF_8);
-        } catch (Exception e) {
-            return "";
+    private void appendAetherLogLine(File stateDir, File log, String line) {
+        String safe = Logx.redact(line);
+        synchronized (logLock) {
+            try {
+                if (log.length() > 512 * 1024) {
+                    File old = new File(stateDir, "aether.prev.log");
+                    if (old.exists()) old.delete();
+                    log.renameTo(old);
+                }
+                try (Writer w = new OutputStreamWriter(new FileOutputStream(log, true), StandardCharsets.UTF_8)) {
+                    w.write(safe);
+                    w.write('\n');
+                }
+            } catch (IOException ignored) {}
         }
     }
 
     private void ensureMode(List<String> args, String modeKey, String mode, BooleanSupplier cancelled,
                             long waitMs, Prefs p) throws IOException {
         Process mine;
+        Process curToReuse;
+        synchronized (lock) {
+            if (isCancelled(cancelled)) throw new InterruptedIOException("bridge start cancelled");
+            curToReuse = proc;
+            boolean sameRunning = curToReuse != null && curToReuse.isAlive() && modeKey.equals(runningArgsKey);
+            if (!sameRunning) curToReuse = null;
+        }
+        // Probe SOCKS5 outside lock so concurrent stop()/release() never stalls.
+        if (curToReuse != null && socksReady(socksPort, 800)) {
+            Logx.i(TAG, "reusing healthy Aether on " + HOST + ":" + socksPort + " mode=" + mode);
+            return;
+        }
         synchronized (lock) {
             if (isCancelled(cancelled)) throw new InterruptedIOException("bridge start cancelled");
             Process cur = proc;
-            if (cur != null && cur.isAlive() && modeKey.equals(runningArgsKey) && socksReady(socksPort, 800)) {
-                Logx.i(TAG, "reusing healthy Aether on " + HOST + ":" + socksPort + " mode=" + mode);
-                return;
-            }
             proc = null;
             runningArgsKey = null;
             if (cur != null) stopProcess(cur);
@@ -367,16 +375,16 @@ final class AetherProcess {
         File stateDir = new File(ctx.getFilesDir(), "aether");
         if (!stateDir.exists() && !stateDir.mkdirs()) throw new IOException("cannot create " + stateDir);
         File log = aetherLog();
-        if (log.length() > 512 * 1024) {
-            File old = new File(stateDir, "aether.prev.log");
-            if (old.exists()) old.delete();
-            log.renameTo(old);
+        synchronized (logLock) {
+            if (log.length() > 512 * 1024) {
+                File old = new File(stateDir, "aether.prev.log");
+                if (old.exists()) old.delete();
+                log.renameTo(old);
+            }
         }
-        final long logOffset = log.isFile() ? log.length() : 0L;
         ProcessBuilder pb = new ProcessBuilder(args);
         pb.directory(stateDir);
         pb.redirectErrorStream(true);
-        pb.redirectOutput(ProcessBuilder.Redirect.appendTo(log));
         File nativeDir = new File(ctx.getApplicationInfo().nativeLibraryDir);
         File tmpDir = ctx.getCacheDir();
         if (!tmpDir.isDirectory()) tmpDir.mkdirs();
@@ -405,6 +413,23 @@ final class AetherProcess {
             runningArgsKey = modeKey;
         }
 
+        // Pipe engine output through memory to capture peer endpoints and redact before touching disk.
+        final AtomicReference<String> discoveredPeer = new AtomicReference<>("");
+        final Process readerTarget = mine;
+        Thread logReader = new Thread(() -> {
+            try (BufferedReader br = new BufferedReader(
+                    new InputStreamReader(readerTarget.getInputStream(), StandardCharsets.UTF_8))) {
+                String line;
+                while ((line = br.readLine()) != null) {
+                    String peer = parseMasquePeer(line);
+                    if (!peer.isEmpty()) discoveredPeer.set(peer);
+                    appendAetherLogLine(stateDir, log, line);
+                }
+            } catch (IOException ignored) {}
+        }, "aether-log-pipe");
+        logReader.setDaemon(true);
+        logReader.start();
+
         final Process target = mine;
         long deadline = System.currentTimeMillis() + waitMs;
         try {
@@ -415,6 +440,7 @@ final class AetherProcess {
                 }
                 if (!target.isAlive()) {
                     int code = target.exitValue();
+                    try { logReader.join(500); } catch (InterruptedException ie) { Thread.currentThread().interrupt(); }
                     cleanupTarget(target);
                     throw new IOException("Aether exited early (code " + code + ").\n" + logTail());
                 }
@@ -422,7 +448,7 @@ final class AetherProcess {
                     synchronized (lock) {
                         if (proc != target || epoch != myEpoch) throw new InterruptedIOException("bridge stopped");
                     }
-                    String discovered = parseMasquePeer(readLogFrom(logOffset));
+                    String discovered = discoveredPeer.get();
                     if (!discovered.isEmpty() && p != null) {
                         try { p.setLastMasquePeer(mode, discovered); } catch (Throwable ignored) {}
                         Logx.i(TAG, "saved MASQUE " + mode + " peer " + discovered);

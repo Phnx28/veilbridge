@@ -56,6 +56,7 @@ public final class AccountActivity extends Activity {
         progress = findViewById(R.id.progress);
 
         BottomNav.attach(this, BottomNav.TAB_ACCOUNT);
+        BottomNav.applyEdgeToEdge(this);
         tvStatus.setAccessibilityLiveRegion(View.ACCESSIBILITY_LIVE_REGION_POLITE);
 
         etEmail.setText(prefs.email());
@@ -79,16 +80,25 @@ public final class AccountActivity extends Activity {
     }
 
     private void performSignOut() {
-        prefs.clearAccount();
-        try { KeepAliveService.stop(this); } catch (Throwable ignored) {}
+        setBusy(true);
+        showStatus("Signing out…", "", R.drawable.bg_card, R.color.text_dim);
+        final android.content.Context app = getApplicationContext();
         TunnelManager.get().stop();
-        try { AetherProcess.shared(this).stop(); } catch (Throwable ignored) {}
-        etEmail.setText("");
-        etPassword.setText("");
-        etEmail.setError(null);
-        etPassword.setError(null);
-        syncAccountCard();
-        Toast.makeText(this, "Signed out", Toast.LENGTH_SHORT).show();
+        try { KeepAliveService.stop(app); } catch (Throwable ignored) {}
+        new Thread(() -> {
+            try { AetherProcess.shared(app).stop(); } catch (Throwable ignored) {}
+            prefs.clearAccount();
+            runOnUiThread(() -> {
+                if (destroyed || isFinishing()) return;
+                setBusy(false);
+                etEmail.setText("");
+                etPassword.setText("");
+                etEmail.setError(null);
+                etPassword.setError(null);
+                syncAccountCard();
+                Toast.makeText(AccountActivity.this, "Signed out", Toast.LENGTH_SHORT).show();
+            });
+        }, "account-signout").start();
     }
 
     @Override
@@ -147,9 +157,6 @@ public final class AccountActivity extends Activity {
         btnSignIn.setEnabled(!on);
         btnSignUp.setEnabled(!on);
         btnSignOut.setEnabled(!on);
-        btnSignIn.setAlpha(on ? 0.55f : 1f);
-        btnSignUp.setAlpha(on ? 0.55f : 1f);
-        btnSignOut.setAlpha(on ? 0.45f : 1f);
     }
 
     private void openSignUp() {
@@ -186,7 +193,11 @@ public final class AccountActivity extends Activity {
         TunnelManager.get().account(this, email, password, false, new TunnelManager.AccountListener() {
             @Override
             public void onProgress(String message) {
-                if (!destroyed && !isFinishing()) tvStatus.setText(message);
+                if (!destroyed && !isFinishing()) {
+                    tvStatus.setTextColor(getColor(R.color.text_dim));
+                    tvStatus.setText(message);
+                    tvStatus.setVisibility(View.VISIBLE);
+                }
             }
 
             @Override

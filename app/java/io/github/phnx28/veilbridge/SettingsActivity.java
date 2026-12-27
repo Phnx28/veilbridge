@@ -43,6 +43,7 @@ public final class SettingsActivity extends Activity {
         badgeExitSettings = findViewById(R.id.badgeExitSettings);
 
         BottomNav.attach(this, BottomNav.TAB_SETTINGS);
+        BottomNav.applyEdgeToEdge(this);
 
         bindSpinner(spMode, Modes.MODE_LABELS, Modes.modeIndex(prefs.mode()));
         bindSpinner(spSni, Modes.SNI_LABELS, Modes.sniIndex(prefs.sni()));
@@ -77,6 +78,7 @@ public final class SettingsActivity extends Activity {
     protected void onResume() {
         super.onResume();
         BottomNav.attach(this, BottomNav.TAB_SETTINGS);
+        BottomNav.applyEdgeToEdge(this);
         String rawName = prefs.location();
         String label = prefs.locationLabel();
         String display = label;
@@ -163,22 +165,23 @@ public final class SettingsActivity extends Activity {
     private void showLicenseFile(String name) {
         new Thread(() -> {
             String body;
-            try (java.io.InputStream in = getAssets().open("licenses/" + name)) {
-                java.io.ByteArrayOutputStream b = new java.io.ByteArrayOutputStream();
-                byte[] buf = new byte[4096];
+            try (java.io.InputStream in = getAssets().open("licenses/" + name);
+                 java.io.InputStreamReader reader = new java.io.InputStreamReader(in, java.nio.charset.StandardCharsets.UTF_8)) {
+                StringBuilder sb = new StringBuilder();
+                char[] buf = new char[4096];
                 int n;
-                int cap = 48 * 1024;
+                int cap = 1536 * 1024;
                 boolean truncated = false;
-                while ((n = in.read(buf)) > 0) {
-                    if (b.size() + n > cap) {
-                        b.write(buf, 0, cap - b.size());
+                while ((n = reader.read(buf)) > 0) {
+                    if (sb.length() + n > cap) {
+                        sb.append(buf, 0, cap - sb.length());
                         truncated = true;
                         break;
                     }
-                    b.write(buf, 0, n);
+                    sb.append(buf, 0, n);
                 }
-                body = new String(b.toByteArray(), java.nio.charset.StandardCharsets.UTF_8);
-                if (truncated) body += "\n\n[First 48 KB shown. Full text is in APK assets/licenses/" + name + "]";
+                body = sb.toString();
+                if (truncated) body += "\n\n[Truncated at 1.5M characters. Full text is in APK assets/licenses/" + name + "]";
             } catch (Exception e) {
                 body = "Could not read license: " + e.getMessage();
             }

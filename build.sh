@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # ---------------------------------------------------------------------------
-# build.sh - Gradle-free debug APK builder for the Aether Android app.
+# build.sh - Gradle-free APK builder for the VeilBridge Android app.
 #
 # Usage:  ./build.sh [PROJECT_DIR] [OUT_APK]
 #         PROJECT_DIR defaults to <this dir>/app
@@ -23,7 +23,7 @@
 #   BUILD_TOOLS_VERSION              default 36.0.0
 #   API_LEVEL                        platform android.jar level, default 36
 #   MIN_SDK / TARGET_SDK             default 29 / 34
-#   VERSION_CODE / VERSION_NAME      default 1 / 0.1
+#   VERSION_CODE / VERSION_NAME      default 2 / 0.2
 #   ABIS                             default "arm64-v8a" (space-separated list)
 #   PACKAGE_NAME                     expected manifest package, default io.github.phnx28.veilbridge
 #   JNI_DIR                          extra native libs dir with <abi>/*.so
@@ -76,8 +76,8 @@ ANDROID_JAR="$SDK/platforms/android-$API_LEVEL/android.jar"
 
 MIN_SDK="${MIN_SDK:-29}"
 TARGET_SDK="${TARGET_SDK:-34}"
-VERSION_CODE="${VERSION_CODE:-1}"
-VERSION_NAME="${VERSION_NAME:-0.1}"
+VERSION_CODE="${VERSION_CODE:-2}"
+VERSION_NAME="${VERSION_NAME:-0.2}"
 ABIS="${ABIS:-arm64-v8a}"
 JNI_DIR="${JNI_DIR:-$ROOT/jniLibs}"
 EXPECTED_PACKAGE="${PACKAGE_NAME:-io.github.phnx28.veilbridge}"
@@ -407,7 +407,7 @@ PY
 # d8 -> classes*.dex
 # ---------------------------------------------------------------------------
 say "d8"
-"$D8_BIN" --min-api "$MIN_SDK" --lib "$ANDROID_JAR" --output "$BUILD/dex" \
+"$D8_BIN" --release --min-api "$MIN_SDK" --lib "$ANDROID_JAR" --output "$BUILD/dex" \
   "$BUILD/app.jar" "$BUILD/deps.jar"
 ls -lh "$BUILD/dex"/classes*.dex | sed 's/^/  /'
 
@@ -424,6 +424,13 @@ fi
 if [ -d "$PROJECT/assets" ]; then
   (cd "$PROJECT" && zip -q -X -r "$UNALIGNED" assets)
 fi
+# Bundle top-level VeilBridge and WireGuard license texts into APK assets/licenses/.
+EXTRA_LIC="$BUILD/extra_assets/assets/licenses"
+mkdir -p "$EXTRA_LIC"
+[ -f "$ROOT/LICENSE" ] && cp -f "$ROOT/LICENSE" "$EXTRA_LIC/VeilBridge-LICENSE-GPL3.txt"
+[ -f "$ROOT/THIRD_PARTY_NOTICES.md" ] && cp -f "$ROOT/THIRD_PARTY_NOTICES.md" "$EXTRA_LIC/VeilBridge-THIRD-PARTY-NOTICES.md"
+[ -f "$ROOT/lib/LICENSE-tunnel-apache2.txt" ] && cp -f "$ROOT/lib/LICENSE-tunnel-apache2.txt" "$EXTRA_LIC/wireguard-tunnel-APACHE2.txt"
+(cd "$BUILD/extra_assets" && zip -q -X -r "$UNALIGNED" assets)
 
 say "zipalign"
 ALIGNED="$BUILD/aligned.apk"
@@ -437,20 +444,20 @@ if [ ! -f "$DEBUG_KEYSTORE" ] && [ "$USING_SIGNING_PROPS" = "1" ]; then
   echo "ERROR: signing.properties keystore not found: $DEBUG_KEYSTORE" >&2
   exit 1
 fi
+export KEYSTORE_PASS KEY_PASS
 if [ ! -f "$DEBUG_KEYSTORE" ]; then
   echo "  generating debug keystore: $DEBUG_KEYSTORE"
   mkdir -p "$(dirname "$DEBUG_KEYSTORE")"
   keytool -genkeypair -v \
     -keystore "$DEBUG_KEYSTORE" \
     -storetype PKCS12 \
-    -storepass "$KEYSTORE_PASS" \
-    -keypass "$KEY_PASS" \
+    -storepass:env KEYSTORE_PASS \
+    -keypass:env KEY_PASS \
     -alias "$KEY_ALIAS" \
     -keyalg RSA -keysize 2048 -validity 10000 \
     -dname "CN=Android Debug,O=Android,C=US"
 fi
 
-export KEYSTORE_PASS KEY_PASS
 "$APKSIGNER_BIN" sign \
   --ks "$DEBUG_KEYSTORE" \
   --ks-key-alias "$KEY_ALIAS" \

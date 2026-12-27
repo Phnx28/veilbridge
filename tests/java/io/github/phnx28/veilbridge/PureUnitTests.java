@@ -124,20 +124,29 @@ public class PureUnitTests {
                 && raw.get("device_id") == null && raw.get("password") == null && raw.get("access_token") == null, "clearAccount wipes keys, tokens and device IDs");
         Prefs.setCipherForTests(null);
 
-        // 5. Curated bridge args & carrier pinning
+        // 5. Curated bridge args & carrier pinning (default h3, mode-filtered flags, no http-proxy)
         Prefs p2 = new Prefs(ctx);
+        p2.remove("mode");
+        check("h3".equals(p2.mode()), "Prefs defaults bridge mode to h3");
         p2.saveBridge("h2", "balanced", "", "", "www.chatgpt.com", false);
         check(AetherProcess.candidateModes(p2).equals(Arrays.asList("h2")), "explicit H2 candidateModes is pinned to [h2]");
         p2.saveBridge("h3", "balanced", "", "", "www.chatgpt.com", false);
         check(AetherProcess.candidateModes(p2).equals(Arrays.asList("h3")), "explicit H3 candidateModes is pinned to [h3]");
         p2.saveBridge("auto", "balanced", "", "", "www.chatgpt.com", false);
-        check(AetherProcess.candidateModes(p2).equals(Arrays.asList("h2", "h3")), "Auto candidateModes tries H2 then H3");
+        check(AetherProcess.candidateModes(p2).equals(Arrays.asList("h3", "h2")), "Auto candidateModes tries H3 then H2");
 
-        p2.saveBridge("h2", "balanced", "", "", "www.chatgpt.com", false);
-        List<String> argsH2 = AetherProcess.buildArgsForMode("h2", p2, 23456, 23457);
+        p2.saveBridge("h2", "balanced", "firewall", "", "www.chatgpt.com", true);
+        List<String> argsH2 = AetherProcess.buildArgsForMode("h2", p2, 23456);
         check(argsH2.contains("--masque") && argsH2.contains("--h2") && !argsH2.contains("--h3")
                 && argsH2.contains("--masque-sni") && argsH2.contains("www.chatgpt.com")
-                && argsH2.contains("--quick-reconnect") && argsH2.contains("127.0.0.1:23456"), "buildArgsForMode default SNI and clean flags");
+                && argsH2.contains("--quick-reconnect") && argsH2.contains("127.0.0.1:23456")
+                && !argsH2.contains("--http-proxy") && !argsH2.contains("--noize") && argsH2.contains("--fragment"),
+                "buildArgsForMode H2 drops http-proxy and --noize, keeps --fragment");
+
+        List<String> argsH3 = AetherProcess.buildArgsForMode("h3", p2, 23456);
+        check(argsH3.contains("--h3") && argsH3.contains("--noize") && !argsH3.contains("--fragment")
+                && !argsH3.contains("--http-proxy"),
+                "buildArgsForMode H3 drops http-proxy and --fragment, keeps --noize");
 
         // 6. Log redaction and ConnectionText
         String wgKey = Base64.getEncoder().encodeToString(new byte[32]);
@@ -189,17 +198,17 @@ public class PureUnitTests {
                 && !AetherProcess.isValidIpv4Port("999.0.0.1:443") && !AetherProcess.isValidIpv4Port("[::1]:443"),
                 "AetherProcess validates IPv4:port strictly");
 
-        List<String> pinnedH2 = AetherProcess.buildArgsForMode("h2", p2, 23456, 23457, "192.0.2.1:443");
+        List<String> pinnedH2 = AetherProcess.buildArgsForMode("h2", p2, 23456, "192.0.2.1:443");
         int h2Idx = pinnedH2.indexOf("--h2-peer");
         check(h2Idx >= 0 && "192.0.2.1:443".equals(pinnedH2.get(h2Idx + 1)) && !pinnedH2.contains("--peer"),
                 "AetherProcess passes --h2-peer for HTTP/2 pinned endpoint");
 
-        List<String> pinnedH3 = AetherProcess.buildArgsForMode("h3", p2, 23456, 23457, "198.51.100.1:2408");
+        List<String> pinnedH3 = AetherProcess.buildArgsForMode("h3", p2, 23456, "198.51.100.1:2408");
         int h3Idx = pinnedH3.indexOf("--peer");
         check(h3Idx >= 0 && "198.51.100.1:2408".equals(pinnedH3.get(h3Idx + 1)) && !pinnedH3.contains("--h2-peer"),
                 "AetherProcess passes --peer for HTTP/3 pinned endpoint");
 
-        List<String> badPinned = AetherProcess.buildArgsForMode("h2", p2, 23456, 23457, "bad:host");
+        List<String> badPinned = AetherProcess.buildArgsForMode("h2", p2, 23456, "bad:host");
         check(!badPinned.contains("--h2-peer") && !badPinned.contains("--peer"),
                 "AetherProcess ignores invalid pinned peer");
 
@@ -333,6 +342,59 @@ public class PureUnitTests {
         check("KR".equals(Modes.countryCode("hostname", "South Korea - Seoul",
                 Modes.splitLocation("South Korea - Seoul"))),
                 "countryCode overload reuses a precomputed split");
+
+        // 14. Audit-fix regressions: Logx KV secrets + Rust paths + duplicate collapsing, Proto, Http, UdpRelay
+        String kv = Logx.redact("access_token=abc123SECRET hash=deadbeef9999 path=aether::masque::client");
+        check(!kv.contains("abc123SECRET") && !kv.contains("deadbeef9999") && kv.contains("aether::masque::client"),
+                "Logx redacts key=value secrets without mangling Rust :: module paths");
+
+        String friendly = Logx.formatFriendly(
+                "12-27 12:00:01 I/HssTunnel: starting Aether\n"
+                        + "12-27 12:00:02 I/HssTunnel: starting Aether\n"
+                        + "12-27 12:00:03 I/HssTunnel: starting Aether\n");
+        check("12:00  Starting secure bridge  (x3)".equals(friendly),
+                "Logx.formatFriendly collapses duplicate runs once with (x3)");
+
+        java.nio.file.Path wipeDir = java.nio.file.Files.createTempDirectory("veilbridge-wipe-");
+        Context wipeCtx = new Context();
+        wipeCtx.filesDir = wipeDir.toString();
+        java.nio.file.Path aetherDir = wipeDir.resolve("aether");
+        java.nio.file.Files.createDirectories(aetherDir);
+        java.nio.file.Files.write(aetherDir.resolve("aether.prev.log"), "secret".getBytes(StandardCharsets.UTF_8));
+        java.nio.file.Path cacheDir = wipeCtx.getCacheDir().toPath();
+        java.nio.file.Files.write(cacheDir.resolve("tmp.bin"), "cache".getBytes(StandardCharsets.UTF_8));
+        Logx.deleteLogFiles(wipeCtx);
+        check(!java.nio.file.Files.exists(aetherDir) && !java.nio.file.Files.exists(cacheDir.resolve("tmp.bin")),
+                "Logx.deleteLogFiles wipes files/aether/ and cacheDir contents");
+        java.nio.file.Files.deleteIfExists(cacheDir);
+        java.nio.file.Files.deleteIfExists(wipeDir);
+
+        expectIOE(() -> Http.parseResponse("HTTP/1.1 200 OK\r\nContent-Length: 5\r\nContent-Length: 6\r\n\r\nhello!".getBytes(StandardCharsets.US_ASCII)),
+                "Http rejects conflicting duplicate Content-Length headers", "conflicting");
+        expectIOE(() -> Http.decodeChunked("4\r\nWikiXX0\r\n\r\n".getBytes(StandardCharsets.US_ASCII)),
+                "Http.decodeChunked rejects invalid chunk terminator", "terminator");
+
+        expectIAE(() -> Proto.parse(Proto.varint(0x800000008L)), "Proto rejects truncated >32-bit field tags");
+        expectIAE(() -> Proto.parse(new byte[]{0x00, 0x01}), "Proto rejects field number 0");
+        byte[] many = new byte[16385 * 2];
+        for (int k = 0; k < 16385; k++) { many[k * 2] = 0x08; many[k * 2 + 1] = 0x01; }
+        expectIAE(() -> Proto.parse(many), "Proto enforces max field count cap");
+
+        check(!UdpRelay.isStarved(0L, 1_000_000L, UdpRelay.STARVE_TIMEOUT_MS),
+                "UdpRelay idle period with no unanswered data is not starved");
+        check(!UdpRelay.isStarved(100_000L, 100_100L, UdpRelay.STARVE_TIMEOUT_MS),
+                "UdpRelay first data packet after quiet period is not starved immediately");
+        check(UdpRelay.isStarved(100_000L, 145_000L, UdpRelay.STARVE_TIMEOUT_MS),
+                "UdpRelay unanswered data reaching 45s triggers starvation");
+
+        Prefs.setCipherForTests(new Prefs.Cipher() {
+            public String encrypt(String p) { throw new RuntimeException("keystore unavailable"); }
+            public String decrypt(String s) { throw new RuntimeException("keystore unavailable"); }
+        });
+        Prefs pf = new Prefs(ctx);
+        check(!pf.saveAuth("tok", "https://partner.example.test"),
+                "Prefs.saveAuth returns false when Keystore encryption fails");
+        Prefs.setCipherForTests(null);
 
         System.out.println("ALL UNIT TESTS PASSED: " + passed + " checks");
     }

@@ -29,11 +29,17 @@ public final class Logx {
     private static final Pattern EMAIL = Pattern.compile("[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\\.[A-Za-z]{2,}");
     private static final Pattern JWT = Pattern.compile("eyJ[A-Za-z0-9_-]{15,}(?:\\.[A-Za-z0-9_-]+)*");
     private static final Pattern IPV6 = Pattern.compile(
-            "(?<![0-9A-Fa-f:.])(?=[0-9A-Fa-f:.]*::|(?:[0-9A-Fa-f:.]*:){7})[0-9A-Fa-f:.]+(?![0-9A-Fa-f:.])");
+            "(?<![0-9A-Za-z_:.])(?=[0-9A-Fa-f:.]*::|(?:[0-9A-Fa-f:.]*:){7})[0-9A-Fa-f:.]+(?![0-9A-Za-z_:.])");
     private static final Pattern WG_KEY = Pattern.compile(
             "(?<![A-Za-z0-9+/])[A-Za-z0-9+/]{43}=(?![A-Za-z0-9+/=])");
+    private static final Pattern KV_SECRET = Pattern.compile(
+            "(?i)\\b(access_token|refresh_token|client_secret|password|passwd|hash|bearer|authorization|token|secret)\\s*([:=])\\s*([^\\s&\"',;]+)");
     private static final Pattern LONG_TOKEN = Pattern.compile(
-            "(?<![A-Za-z0-9+/_=-])[A-Za-z0-9+/_-]{32,}={0,2}(?![A-Za-z0-9+/_=-])");
+            "(?<![A-Za-z0-9+/_-])[A-Za-z0-9+/_-]{32,}={0,2}(?![A-Za-z0-9+/_-])");
+    private static final Pattern LOG_LINE = Pattern.compile(
+            "^(\\d{2}-\\d{2}) (\\d{2}:\\d{2}):\\d{2} [IWEF]/([A-Za-z0-9_]+): (.*)$");
+    private static final Pattern AETHER_LINE = Pattern.compile(
+            "^\\[([^]]+) (?:INFO|WARN|ERROR|DEBUG) ([^]]+)\\] (.*)$");
     private static final ExecutorService WRITER = Executors.newSingleThreadExecutor(r -> {
         Thread t = new Thread(r, "logx-writer");
         t.setDaemon(true);
@@ -49,11 +55,31 @@ public final class Logx {
         logFile = new File(c.getApplicationContext().getFilesDir(), "app.log");
     }
 
+    private static boolean isLikelyIpv6(String s) {
+        if (s == null || s.indexOf(':') < 0) return false;
+        if ("::1".equals(s)) return false;
+        boolean hasDigit = false;
+        int colons = 0;
+        String[] parts = s.split(":", -1);
+        for (int i = 0; i < parts.length; i++) {
+            String p = parts[i];
+            if (p.length() > 4) return false;
+            for (int j = 0; j < p.length(); j++) {
+                char c = p.charAt(j);
+                if (c >= '0' && c <= '9') hasDigit = true;
+                else if (!((c >= 'a' && c <= 'f') || (c >= 'A' && c <= 'F') || c == '.')) return false;
+            }
+        }
+        for (int i = 0; i < s.length(); i++) if (s.charAt(i) == ':') colons++;
+        return hasDigit || colons >= 7 || "::".equals(s);
+    }
+
     static String redact(String msg) {
         if (msg == null) return "";
         String s = EMAIL.matcher(msg).replaceAll("<email>");
         s = JWT.matcher(s).replaceAll("<token>");
         s = WG_KEY.matcher(s).replaceAll("<wg-key>");
+        s = KV_SECRET.matcher(s).replaceAll("$1$2<token>");
         s = LONG_TOKEN.matcher(s).replaceAll("<token>");
         Matcher m = IPV4.matcher(s);
         StringBuffer sb = new StringBuffer();
@@ -67,7 +93,7 @@ public final class Logx {
         StringBuffer out = new StringBuffer();
         while (m.find()) {
             String ip = m.group();
-            m.appendReplacement(out, "::1".equals(ip) ? ip : "<ip>");
+            m.appendReplacement(out, isLikelyIpv6(ip) ? "<ip>" : Matcher.quoteReplacement(ip));
         }
         m.appendTail(out);
         return out.toString();
@@ -121,21 +147,42 @@ public final class Logx {
 
     public static void e(String tag, String msg, Throwable t) {
         String safe = redact(msg);
-        Log.e(tag, safe, t);
         String stack = t == null ? "" : redact(Log.getStackTraceString(t));
+        String full = stack.isEmpty() ? safe : safe + ": " + stack;
+        Log.e(tag, full);
         // Write errors synchronously so uncaught crash details survive process death.
-        append(logEpoch, "E", tag, safe + (stack.isEmpty() ? "" : ": " + stack));
+        append(logEpoch, "E", tag, full);
+    }
+
+    private static void deleteRecursive(File f) {
+        if (f == null || !f.exists()) return;
+        if (f.isDirectory()) {
+            File[] kids = f.listFiles();
+            if (kids != null) {
+                for (File k : kids) deleteRecursive(k);
+            }
+        }
+        f.delete();
     }
 
     public static void deleteLogFiles(Context c) {
         try {
-            File dir = c.getApplicationContext().getFilesDir();
+            Context app = c.getApplicationContext();
+            File dir = app.getFilesDir();
             synchronized (Logx.class) {
                 logEpoch++;
                 closeWriterLocked();
                 for (String name : new String[]{"app.log", "app.old.log", "aether.log"}) {
                     File f = new File(dir, name);
                     if (f.exists()) f.delete();
+                }
+                deleteRecursive(new File(dir, "aether"));
+                File cache = app.getCacheDir();
+                if (cache != null && cache.isDirectory()) {
+                    File[] kids = cache.listFiles();
+                    if (kids != null) {
+                        for (File k : kids) deleteRecursive(k);
+                    }
                 }
             }
         } catch (Throwable ignored) {}
@@ -185,24 +232,22 @@ public final class Logx {
         for (String line : allLines) {
             if (line.isEmpty()) continue;
             if (line.startsWith("== ")) {
-                if (dupCount > 0 && lastMsg != null) {
-                    out.append(lastMsg).append("  (x").append(dupCount + 1).append(")\n");
+                if (lastMsg != null) {
+                    out.append(lastMsg);
+                    if (dupCount > 1) out.append("  (x").append(dupCount).append(")");
+                    out.append("\n");
                     dupCount = 0; lastMsg = null;
                 }
                 continue;
             }
-            java.util.regex.Matcher m = java.util.regex.Pattern.compile(
-                "^(\\d{2}-\\d{2}) (\\d{2}:\\d{2}):\\d{2} [IWEF]/([A-Za-z0-9_]+): (.*)$"
-            ).matcher(line);
+            Matcher m = LOG_LINE.matcher(line);
             String time, tag, msg;
             if (m.matches()) {
                 time = m.group(2);
                 tag = m.group(3);
                 msg = m.group(4);
             } else {
-                java.util.regex.Matcher am = java.util.regex.Pattern.compile(
-                    "^\\[([^]]+) (?:INFO|WARN|ERROR|DEBUG) ([^]]+)\\] (.*)$"
-                ).matcher(line);
+                Matcher am = AETHER_LINE.matcher(line);
                 if (!am.matches()) continue;
                 String ts = am.group(1);
                 time = ts.length() >= 16 ? ts.substring(11, 16) : ts;
@@ -224,15 +269,18 @@ public final class Logx {
                     ? time + "  " + displayTag + ": " + msg
                     : time + "  " + msg;
             if (displayLine.equals(lastMsg)) { dupCount++; continue; }
-            if (dupCount > 0 && lastMsg != null) {
-                out.append(lastMsg).append("  (x").append(dupCount + 1).append(")\n");
-                dupCount = 0;
+            if (lastMsg != null) {
+                out.append(lastMsg);
+                if (dupCount > 1) out.append("  (x").append(dupCount).append(")");
+                out.append("\n");
             }
-            out.append(displayLine).append("\n");
             lastMsg = displayLine;
+            dupCount = 1;
         }
-        if (dupCount > 0 && lastMsg != null) {
-            out.append(lastMsg).append("  (x").append(dupCount + 1).append(")\n");
+        if (lastMsg != null) {
+            out.append(lastMsg);
+            if (dupCount > 1) out.append("  (x").append(dupCount).append(")");
+            out.append("\n");
         }
         String result = out.toString().trim();
         return result.isEmpty() ? "(no recent activity)" : result;

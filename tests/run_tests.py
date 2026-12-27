@@ -34,7 +34,7 @@ def main() -> int:
         app_sources = [
             APP / "Proto.java", APP / "Http.java", APP / "Socks5.java", APP / "Logx.java",
             APP / "Prefs.java", APP / "Modes.java", APP / "AetherProcess.java", APP / "ConnectionText.java",
-            APP / "NaturalSpline.java",
+            APP / "NaturalSpline.java", APP / "UdpRelay.java",
         ]
         tests = sorted(str(p) for p in (ROOT / "tests" / "java").rglob("*.java"))
         sources = stubs + [str(p) for p in app_sources] + tests

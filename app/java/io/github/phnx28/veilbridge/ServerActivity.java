@@ -48,13 +48,37 @@ public final class ServerActivity extends Activity {
     private boolean hasList;
     private String query = "";
     private final List<ServerRow> rows = new ArrayList<>();
+    private final List<IndexedLocation> indexed = new ArrayList<>();
     private ServerAdapter adapter;
     private final Handler searchHandler = new Handler(Looper.getMainLooper());
     private final Runnable applyFilter = () -> {
-        if (!isFinishing() && !isDestroyed() && locations != null && locations.length() > 0) {
-            showList(locations);
+        if (!isFinishing() && !isDestroyed() && !indexed.isEmpty()) {
+            showList();
         }
     };
+
+    private static final class IndexedLocation {
+        final String code;
+        final String flag;
+        final String country;
+        final String sub;
+        final String desc;
+        final String name;
+        final String hay;
+        final boolean ok;
+
+        IndexedLocation(String code, String flag, String country, String sub, String desc,
+                        String name, boolean ok) {
+            this.code = code;
+            this.flag = flag;
+            this.country = country;
+            this.sub = sub;
+            this.desc = desc;
+            this.name = name;
+            this.ok = ok;
+            this.hay = (desc + " " + name + " " + code).toLowerCase(Locale.US);
+        }
+    }
 
     private static final class ServerRow {
         final String code;
@@ -110,7 +134,7 @@ public final class ServerActivity extends Activity {
 
                 vh = new ViewHolder();
                 LinearLayout.LayoutParams flp = new LinearLayout.LayoutParams(dp(36), dp(36));
-                flp.rightMargin = dp(12);
+                flp.setMarginEnd(dp(12));
 
                 vh.tvFlag = new TextView(ServerActivity.this);
                 vh.tvFlag.setTextSize(TypedValue.COMPLEX_UNIT_SP, 24);
@@ -120,7 +144,7 @@ public final class ServerActivity extends Activity {
                 row.addView(vh.tvFlag, flp);
 
                 LinearLayout.LayoutParams glp = new LinearLayout.LayoutParams(dp(36), dp(36));
-                glp.rightMargin = dp(12);
+                glp.setMarginEnd(dp(12));
                 vh.ivGlobe = new ImageView(ServerActivity.this);
                 vh.ivGlobe.setImageResource(R.drawable.ic_globe);
                 vh.ivGlobe.setPadding(dp(6), dp(6), dp(6), dp(6));
@@ -157,7 +181,7 @@ public final class ServerActivity extends Activity {
                 vh.nodeBg.setColor(getColor(R.color.rail_idle));
                 vh.node.setBackground(vh.nodeBg);
                 LinearLayout.LayoutParams nlp = new LinearLayout.LayoutParams(dp(18), dp(18));
-                nlp.leftMargin = dp(10);
+                nlp.setMarginStart(dp(10));
                 row.addView(vh.node, nlp);
 
                 row.setTag(vh);
@@ -243,9 +267,15 @@ public final class ServerActivity extends Activity {
         });
 
         BottomNav.attach(this, BottomNav.TAB_SERVERS);
+        BottomNav.applyEdgeToEdge(this);
         tvStatus.setAccessibilityLiveRegion(View.ACCESSIBILITY_LIVE_REGION_POLITE);
         refresh.setOnClickListener(v -> load(hasList));
         btnRetryLocations.setOnClickListener(v -> load(false));
+
+        if (savedInstanceState != null) {
+            query = savedInstanceState.getString("search_query", "");
+            etSearch.setText(query);
+        }
 
         etSearch.addTextChangedListener(new TextWatcher() {
             @Override public void beforeTextChanged(CharSequence s, int start, int count, int after) {}
@@ -261,6 +291,12 @@ public final class ServerActivity extends Activity {
     }
 
     @Override
+    protected void onSaveInstanceState(Bundle outState) {
+        super.onSaveInstanceState(outState);
+        outState.putString("search_query", query);
+    }
+
+    @Override
     protected void onDestroy() {
         searchHandler.removeCallbacks(applyFilter);
         super.onDestroy();
@@ -270,7 +306,7 @@ public final class ServerActivity extends Activity {
     protected void onResume() {
         super.onResume();
         BottomNav.attach(this, BottomNav.TAB_SERVERS);
-        if (locations != null && locations.length() > 0) showList(locations);
+        if (!indexed.isEmpty()) showList();
     }
 
     private void loadFromCache() {
@@ -278,12 +314,16 @@ public final class ServerActivity extends Activity {
         long age = System.currentTimeMillis() - prefs.locationsAt();
         if (cached != null && cached.length() > 0) {
             locations = cached;
-            showList(cached);
+            indexLocations(cached);
+            showList();
             tvStatus.setText(summary(cached, age));
-            if (age > 24L * 60 * 60 * 1000) load(true);
+            if (age > 24L * 60 * 60 * 1000 && prefs.hasAccount()) load(true);
         } else if (cached != null) {
             locations = cached;
             showEmpty("No locations", "Tap refresh to retry.");
+        } else if (!prefs.hasAccount()) {
+            showEmpty("Sign in required", "Open Account to sign in before loading locations.");
+            tvStatus.setText("Not signed in");
         } else {
             listView.setVisibility(View.GONE);
             tvStatus.setText("Loading server locations…");
@@ -327,6 +367,11 @@ public final class ServerActivity extends Activity {
 
     private void load(boolean keepList) {
         if (loading) return;
+        if (!prefs.hasAccount()) {
+            showEmpty("Sign in required", "Open Account to sign in before loading locations.");
+            tvStatus.setText("Not signed in");
+            return;
+        }
         if (!keepList && !hasList) {
             errorPanel.setVisibility(View.GONE);
             emptyPanel.setVisibility(View.GONE);
@@ -348,9 +393,11 @@ public final class ServerActivity extends Activity {
                     locations = arr;
                     errorPanel.setVisibility(View.GONE);
                     if (arr.length() == 0) {
+                        indexed.clear();
                         showEmpty("No locations", "Tap refresh to retry.");
                     } else {
-                        showList(arr);
+                        indexLocations(arr);
+                        showList();
                     }
                     tvStatus.setText(summary(arr, 0));
                 } else {
@@ -385,7 +432,27 @@ public final class ServerActivity extends Activity {
         }
     }
 
-    private void showList(JSONArray arr) {
+    private void indexLocations(JSONArray arr) {
+        indexed.clear();
+        for (int i = 0; i < arr.length(); i++) {
+            JSONObject l = arr.optJSONObject(i);
+            if (l == null) continue;
+            String name = l.optString("name", "");
+            String desc = l.optString("description", name);
+            String status = l.optString("status", "");
+            String[] split = Modes.splitLocation(desc);
+            // Flags resolve from the real description; a bare name only matches exact countries or ISO codes.
+            String code = Modes.countryCode(name, l.optString("description", ""), split);
+            String country = split[0];
+            String city = split[1];
+            boolean ok = "OK".equals(status);
+            String note = ok ? "" : status.toLowerCase(Locale.US);
+            String sub = note.isEmpty() ? city : (city.isEmpty() ? note : city + " · " + note);
+            indexed.add(new IndexedLocation(code, Modes.countryFlag(code), country, sub, desc, name, ok));
+        }
+    }
+
+    private void showList() {
         hasList = true;
         emptyPanel.setVisibility(View.GONE);
         errorPanel.setVisibility(View.GONE);
@@ -401,27 +468,11 @@ public final class ServerActivity extends Activity {
             rows.add(new ServerRow("AUTO", "", "Automatic", "", "Automatic", "", true, sel));
         }
 
-        for (int i = 0; i < arr.length(); i++) {
-            JSONObject l = arr.optJSONObject(i);
-            if (l == null) continue;
-            String name = l.optString("name", "");
-            String desc = l.optString("description", name);
-            String status = l.optString("status", "");
-            String[] split = Modes.splitLocation(desc);
-            // Flags resolve from the real description; a bare name only matches exact countries or ISO codes.
-            String code = Modes.countryCode(name, l.optString("description", ""), split);
-            if (!query.isEmpty()) {
-                String hay = (desc + " " + name + " " + code).toLowerCase(Locale.US);
-                if (!hay.contains(query)) continue;
-            }
-            String country = split[0];
-            String city = split[1];
-            boolean ok = "OK".equals(status);
-            boolean sel = name.equals(current);
-            String note = ok ? "" : status.toLowerCase(Locale.US);
-            String sub = note.isEmpty() ? city : (city.isEmpty() ? note : city + " · " + note);
+        for (IndexedLocation loc : indexed) {
+            if (!query.isEmpty() && !loc.hay.contains(query)) continue;
+            boolean sel = loc.name.equals(current);
             if (sel) selectedIndex = rows.size();
-            rows.add(new ServerRow(code, Modes.countryFlag(code), country, sub, desc, name, ok, sel));
+            rows.add(new ServerRow(loc.code, loc.flag, loc.country, loc.sub, loc.desc, loc.name, loc.ok, sel));
         }
 
         adapter.notifyDataSetChanged();

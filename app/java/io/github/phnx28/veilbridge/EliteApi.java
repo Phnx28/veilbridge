@@ -198,9 +198,46 @@ final class EliteApi {
     // Hermes service discovery (elite + partner_api domains)
     // ------------------------------------------------------------------
 
-    /** sdapi domains become credential destinations, so accept strict hostnames only. */
+    /** Rejects loopback, private, link-local, single-label, and numeric/hex IP literals. */
+    static boolean isValidDomain(String d) {
+        if (d == null || !HOSTNAME.matcher(d).matches()) return false;
+        String lower = d.toLowerCase(Locale.US);
+        if (lower.indexOf('.') < 0) return false;
+        if (lower.equals("localhost") || lower.endsWith(".localhost")
+                || lower.endsWith(".local") || lower.endsWith(".internal")
+                || lower.endsWith(".lan") || lower.endsWith(".arpa")) return false;
+        if (isNumericOrHexIp(lower)) return false;
+        return true;
+    }
+
+    static boolean isNumericOrHexIp(String lower) {
+        String[] labels = lower.split("\\.", -1);
+        String last = labels[labels.length - 1];
+        if (last.startsWith("0x") || last.matches("[0-9]+")) return true;
+        return false;
+    }
+
+    static boolean isPublicIpv4(String address) {
+        String[] parts = address.split("\\.", -1);
+        if (parts.length != 4) return false;
+        int[] o = new int[4];
+        for (int i = 0; i < 4; i++) {
+            if (parts[i].isEmpty() || parts[i].length() > 3) return false;
+            if (parts[i].length() > 1 && parts[i].startsWith("0")) return false; // reject octal
+            try { o[i] = Integer.parseInt(parts[i]); } catch (NumberFormatException e) { return false; }
+            if (o[i] < 0 || o[i] > 255) return false;
+        }
+        if (o[0] == 0 || o[0] == 10 || o[0] == 127 || o[0] >= 224) return false;
+        if (o[0] == 100 && o[1] >= 64 && o[1] <= 127) return false;
+        if (o[0] == 169 && o[1] == 254) return false;
+        if (o[0] == 172 && o[1] >= 16 && o[1] <= 31) return false;
+        if (o[0] == 192 && o[1] == 168) return false;
+        return true;
+    }
+
+    /** sdapi domains become credential destinations, so accept strict public hostnames only. */
     private static void requireValidDomain(String d) throws java.io.IOException {
-        if (!HOSTNAME.matcher(d).matches()) {
+        if (!isValidDomain(d)) {
             throw new java.io.IOException("sdapi returned an invalid domain: '" + d + "'");
         }
     }

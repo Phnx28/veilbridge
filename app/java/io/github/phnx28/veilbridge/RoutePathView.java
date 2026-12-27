@@ -15,6 +15,10 @@ public final class RoutePathView extends View {
     private final int[] legColors = new int[3];
     private final int[] ownLocation = new int[2];
     private final int[] stopLocation = new int[2];
+    private final double[] lastXs = new double[4];
+    private final double[] lastYs = new double[4];
+    private NaturalSpline cachedSpline;
+    private boolean hasCachedCoords;
 
     public RoutePathView(Context context) {
         super(context);
@@ -46,6 +50,8 @@ public final class RoutePathView extends View {
         stops[1] = bridge;
         stops[2] = hss;
         stops[3] = exit;
+        cachedSpline = null;
+        hasCachedCoords = false;
         invalidate();
     }
 
@@ -54,6 +60,15 @@ public final class RoutePathView extends View {
         legColors[1] = second;
         legColors[2] = third;
         invalidate();
+    }
+
+    @Override
+    protected void onLayout(boolean changed, int left, int top, int right, int bottom) {
+        super.onLayout(changed, left, top, right, bottom);
+        if (changed) {
+            cachedSpline = null;
+            hasCachedCoords = false;
+        }
     }
 
     @Override
@@ -87,6 +102,7 @@ public final class RoutePathView extends View {
         getLocationInWindow(ownLocation);
         double[] xs = new double[stops.length];
         double[] ys = new double[stops.length];
+        boolean unchanged = hasCachedCoords && cachedSpline != null;
         for (int i = 0; i < stops.length; i++) {
             View stop = stops[i];
             if (stop == null || stop.getWidth() == 0 || stop.getHeight() == 0) return null;
@@ -94,8 +110,14 @@ public final class RoutePathView extends View {
             xs[i] = stopLocation[0] + stop.getWidth() / 2.0 - ownLocation[0];
             ys[i] = stopLocation[1] + stop.getHeight() / 2.0 - ownLocation[1];
             if (i > 0 && ys[i] <= ys[i - 1]) return null;
+            if (unchanged && (xs[i] != lastXs[i] || ys[i] != lastYs[i])) unchanged = false;
         }
-        return new NaturalSpline(xs, ys);
+        if (unchanged) return cachedSpline;
+        System.arraycopy(xs, 0, lastXs, 0, stops.length);
+        System.arraycopy(ys, 0, lastYs, 0, stops.length);
+        hasCachedCoords = true;
+        cachedSpline = new NaturalSpline(xs, ys);
+        return cachedSpline;
     }
 
     private float dp(float value) {

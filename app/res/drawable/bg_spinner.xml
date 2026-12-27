@@ -9,7 +9,7 @@
                 </shape>
             </item>
             <item android:width="20dp" android:height="20dp" android:gravity="end|center_vertical"
-                android:right="12dp" android:drawable="@drawable/ic_chevron_down" />
+                android:end="12dp" android:drawable="@drawable/ic_chevron_down" />
         </layer-list>
     </item>
     <item android:state_focused="true">
@@ -21,7 +21,7 @@
                 </shape>
             </item>
             <item android:width="20dp" android:height="20dp" android:gravity="end|center_vertical"
-                android:right="12dp" android:drawable="@drawable/ic_chevron_down" />
+                android:end="12dp" android:drawable="@drawable/ic_chevron_down" />
         </layer-list>
     </item>
     <item android:state_pressed="true">
@@ -33,7 +33,7 @@
                 </shape>
             </item>
             <item android:width="20dp" android:height="20dp" android:gravity="end|center_vertical"
-                android:right="12dp" android:drawable="@drawable/ic_chevron_down" />
+                android:end="12dp" android:drawable="@drawable/ic_chevron_down" />
         </layer-list>
     </item>
     <item>
@@ -45,7 +45,7 @@
                 </shape>
             </item>
             <item android:width="20dp" android:height="20dp" android:gravity="end|center_vertical"
-                android:right="12dp" android:drawable="@drawable/ic_chevron_down" />
+                android:end="12dp" android:drawable="@drawable/ic_chevron_down" />
         </layer-list>
     </item>
 </selector>

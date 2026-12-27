@@ -27,6 +27,8 @@ import java.util.concurrent.ExecutionException;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.concurrent.Future;
+import java.util.concurrent.ScheduledExecutorService;
+import java.util.concurrent.ScheduledFuture;
 import java.util.concurrent.TimeUnit;
 
 /**
@@ -37,6 +39,7 @@ public final class TunnelManager {
     private static final String OWNER_WG = "wg";
     private static final String OWNER_CLIENT = "client";
     private static final String OWNER_WARM = "warm";
+    private static final long WARM_IDLE_MS = 120_000L;
     private static final String TAG = "HssTunnel";
 
     public enum State { DISCONNECTED, CONNECTING, CONNECTED, ERROR }
@@ -69,9 +72,19 @@ public final class TunnelManager {
         t.setDaemon(true);
         return t;
     });
+    private final ScheduledExecutorService idleExec = Executors.newSingleThreadScheduledExecutor(r -> {
+        Thread t = new Thread(r, "aether-idle-timer");
+        t.setDaemon(true);
+        return t;
+    });
+    private ScheduledFuture<?> warmTimer;
     private volatile State state = State.DISCONNECTED;
     private volatile String message = "Disconnected";
     private volatile String detail = "";
+    private volatile String activeSni = "";
+    private volatile String activeScan = "";
+    private volatile String activeLocation = "";
+    private volatile String activeLocationLabel = "";
     private volatile Listener listener;
     private volatile Thread worker;
     private volatile AetherProcess aether;
@@ -97,6 +110,38 @@ public final class TunnelManager {
     public String message() { return message; }
     public String detail() { return detail; }
     public String info() { return info; }
+    public String activeSni() { return activeSni; }
+    public String activeScan() { return activeScan; }
+    public String activeLocation() { return activeLocation; }
+    public String activeLocationLabel() { return activeLocationLabel; }
+
+    private void cancelWarmTimer() {
+        synchronized (idleExec) {
+            if (warmTimer != null) {
+                warmTimer.cancel(false);
+                warmTimer = null;
+            }
+        }
+    }
+
+    private void scheduleWarmTimer(Context app) {
+        synchronized (idleExec) {
+            if (warmTimer != null) warmTimer.cancel(false);
+            warmTimer = idleExec.schedule(this::stopIdleBridge, WARM_IDLE_MS, TimeUnit.MILLISECONDS);
+        }
+    }
+
+    /** Releases the idle warm Aether bridge without interrupting an active VPN tunnel. */
+    public void stopIdleBridge() {
+        cancelWarmTimer();
+        if (isActive()) return;
+        Context app = appCtx;
+        if (app != null) {
+            try { KeepAliveService.stop(app); } catch (Throwable ignored) {}
+            final AetherProcess a = AetherProcess.shared(app);
+            async("warm-aether-stop", () -> a.release(OWNER_WARM));
+        }
+    }
 
     public void setListener(Listener l) {
         listener = l;
@@ -177,6 +222,7 @@ public final class TunnelManager {
         final int gen = generation.incrementAndGet();
         final Context app = ctx.getApplicationContext();
         appCtx = app;
+        cancelWarmTimer();
         intentionalDown = true;
         Thread old = worker;
         if (old != null && old.isAlive()) old.interrupt();
@@ -224,6 +270,7 @@ public final class TunnelManager {
     private AetherProcess ensureAether(Context app, Prefs p, int gen, String owner) throws Exception {
         synchronized (bridgeLock) {
             if (stale(gen)) throw new java.io.InterruptedIOException("connection attempt stopped");
+            cancelWarmTimer();
             AetherProcess ap = AetherProcess.shared(app);
             String active = ap.ensureBridge(owner, p, () -> stale(gen), perModeWait(p));
             aether = ap;
@@ -265,9 +312,11 @@ public final class TunnelManager {
             if (ok && AetherProcess.socksReady(port, 600)) {
                 a.acquireIfAlive(OWNER_WARM);
                 a.release(OWNER_CLIENT);
-                KeepAliveService.start(app, "Aether bridge ready");
+                KeepAliveService.start(app, "Aether bridge ready (stops after 2 min idle)", true);
+                scheduleWarmTimer(app);
                 return;
             }
+            cancelWarmTimer();
             KeepAliveService.stop(app);
             async("client-aether-stop", () -> a.release(OWNER_CLIENT));
         } catch (Throwable ignored) {}
@@ -286,6 +335,10 @@ public final class TunnelManager {
                 return;
             }
             setStateIfCurrent(gen, State.CONNECTING, "Connecting…", "Starting Aether engine");
+            activeSni = p.sni();
+            activeScan = p.scan();
+            activeLocation = p.location();
+            activeLocationLabel = p.locationLabel();
             Logx.i(TAG, "starting Aether");
             AetherProcess ap = ensureAether(app, p, gen, OWNER_WG);
             final int socksPort = ap.socksPort();
@@ -393,6 +446,10 @@ public final class TunnelManager {
             intentionalDown = true;
             try { if (appCtx != null) KeepAliveService.stop(appCtx); } catch (Throwable ignored) {}
             info = "";
+            activeSni = "";
+            activeScan = "";
+            activeLocation = "";
+            activeLocationLabel = "";
             if (worker == Thread.currentThread()) worker = null;
             setState(target, msg, detail);
         }
@@ -471,7 +528,7 @@ public final class TunnelManager {
         pb.setPublicKey(Key.fromBase64(s.serverPublicKey));
         pb.setEndpoint(InetEndpoint.parse("127.0.0.1:" + relayPort));
         pb.addAllowedIp(InetNetwork.parse("0.0.0.0/0")); // No IPv6 routes/allowFamily: Android VpnService blocks IPv6 by default (no bypass leak).
-        pb.setPersistentKeepalive(10);
+        pb.setPersistentKeepalive(25);
         return new Config.Builder().setInterface(ib.build()).addPeer(pb.build()).build();
     }
 
@@ -710,7 +767,9 @@ public final class TunnelManager {
                     if (flowGen != generation.get()) throw new java.io.InterruptedIOException("account flow cancelled before save");
                     if (!email.equals(p.email())) p.remove("preferred_server");
                     p.saveAccount(email, password);
-                    p.saveAuth(login.optString("access_token", ""), partnerDomain);
+                    if (!p.saveAuth(login.optString("access_token", ""), partnerDomain)) {
+                        throw new Exception("Could not securely store login token in Android Keystore");
+                    }
                     p.set("device_id", sub);
                     p.setSubscriber(who);
                     return (signup ? "Account created: " : "Signed in: ") + who;

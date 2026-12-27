@@ -58,6 +58,7 @@ final class KeystoreCipher implements Prefs.Cipher {
         int dot = encoded.indexOf('.');
         if (dot <= 0 || dot >= encoded.length() - 1) throw new IllegalArgumentException("bad ciphertext format");
         byte[] iv = Base64.decode(encoded.substring(0, dot), Base64.NO_WRAP);
+        if (iv.length != 12) throw new IllegalArgumentException("bad GCM IV length");
         byte[] ct = Base64.decode(encoded.substring(dot + 1), Base64.NO_WRAP);
         Cipher c = Cipher.getInstance("AES/GCM/NoPadding");
         c.init(Cipher.DECRYPT_MODE, key(), new GCMParameterSpec(128, iv));

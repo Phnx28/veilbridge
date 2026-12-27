@@ -1,9 +1,9 @@
 # Third-party notices
 
-## CluvexStudio Aether (not vendored in this repository)
+## CluvexStudio Aether (vendored unmodified in this repository)
 
 - Source: https://github.com/CluvexStudio/Aether
-- Release fetched locally by `tools/fetch_aether.py`: `v2.5.0`, archive `aether-android-arm64.tar.gz` (pinned SHA-256 `24e5ada7cab528da4c876c6686c3b67f3500a70e4a146139f18a620800c12c5f`).
+- Binary tracked at `jniLibs/arm64-v8a/libaether.so` (and fetchable/verifiable via `tools/fetch_aether.py`): `v2.5.0`, archive `aether-android-arm64.tar.gz` (pinned SHA-256 `24e5ada7cab528da4c876c6686c3b67f3500a70e4a146139f18a620800c12c5f`).
 - License: GNU Affero General Public License v3.0 (AGPL-3.0), plus its bundled third-party notices. `tools/fetch_aether.py` places upstream license texts into `app/assets/licenses/` so `build.sh` packages them into local APKs.
 - Corresponding Source: unmodified upstream source at tag `v2.5.0` on the repository linked above. This project does not modify the engine source or binary.
 - Trademark: the name "Aether" and related logos are trademarks of CluvexStudio and are subject to upstream `TRADEMARK.md`. CluvexStudio's policy requires derivative clients to use a different name and branding without prior written permission. That is why this project and app use the **VeilBridge** name. VeilBridge is not endorsed by or affiliated with CluvexStudio.

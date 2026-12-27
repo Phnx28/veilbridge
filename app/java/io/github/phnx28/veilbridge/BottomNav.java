@@ -3,7 +3,11 @@ package io.github.phnx28.veilbridge;
 import android.app.Activity;
 import android.content.Intent;
 import android.content.res.ColorStateList;
+import android.graphics.Insets;
+import android.graphics.Typeface;
+import android.os.Build;
 import android.view.View;
+import android.view.WindowInsets;
 import android.widget.FrameLayout;
 import android.widget.ImageView;
 import android.widget.TextView;
@@ -14,8 +18,23 @@ final class BottomNav {
     static final int TAB_SERVERS = 1;
     static final int TAB_SETTINGS = 2;
     static final int TAB_ACCOUNT = 3;
+    private static Typeface fontRegular;
+    private static Typeface fontSemiBold;
 
     private BottomNav() {}
+
+    static void applyEdgeToEdge(Activity activity) {
+        if (Build.VERSION.SDK_INT < 30) return;
+        View root = activity.findViewById(android.R.id.content);
+        if (root == null) return;
+        root.setOnApplyWindowInsetsListener((v, insets) -> {
+            Insets bars = insets.getInsets(WindowInsets.Type.systemBars() | WindowInsets.Type.displayCutout());
+            Insets ime = insets.getInsets(WindowInsets.Type.ime());
+            v.setPadding(bars.left, bars.top, bars.right, Math.max(bars.bottom, ime.bottom));
+            return insets;
+        });
+        root.requestApplyInsets();
+    }
 
     static void attach(Activity activity, int activeTab) {
         bind(activity, R.id.navTunnel, R.id.pillTunnel, R.id.icTunnel, R.id.lblTunnel,
@@ -40,8 +59,9 @@ final class BottomNav {
         pill.setBackgroundResource(active ? R.drawable.bg_nav_pill : 0);
         icon.setImageTintList(ColorStateList.valueOf(tint));
         label.setTextColor(tint);
-        label.setTypeface(activity.getResources().getFont(active
-                ? R.font.bevietnampro_semibold : R.font.bevietnampro_regular));
+        if (fontRegular == null) fontRegular = activity.getResources().getFont(R.font.bevietnampro_regular);
+        if (fontSemiBold == null) fontSemiBold = activity.getResources().getFont(R.font.bevietnampro_semibold);
+        label.setTypeface(active ? fontSemiBold : fontRegular);
         tab.setBackgroundResource(active ? 0 : R.drawable.btn_ghost);
         tab.setSelected(active);
 

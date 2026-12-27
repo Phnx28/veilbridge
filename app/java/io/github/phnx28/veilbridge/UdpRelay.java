@@ -3,12 +3,12 @@ package io.github.phnx28.veilbridge;
 import java.io.IOException;
 import java.net.InetAddress;
 import java.net.InetSocketAddress;
-import java.net.Socket;
 import java.net.SocketAddress;
 import java.nio.ByteBuffer;
 import java.nio.channels.DatagramChannel;
 import java.nio.channels.SelectionKey;
 import java.nio.channels.Selector;
+import java.nio.channels.SocketChannel;
 import java.util.Iterator;
 import java.util.Set;
 
@@ -21,6 +21,11 @@ final class UdpRelay {
     private static final String TAG = "HssRelay";
     // WireGuard transport keepalive datagram = 16-byte header + 16-byte tag = 32 bytes; data packets are larger.
     private static final int WG_KEEPALIVE_LEN = 32;
+    static final long STARVE_TIMEOUT_MS = 45_000L;
+
+    static boolean isStarved(long firstUnansweredDataSend, long now, long timeoutMs) {
+        return firstUnansweredDataSend > 0 && (now - firstUnansweredDataSend) >= timeoutMs;
+    }
 
     private final String proxyHost;
     private final int proxyPort;
@@ -33,14 +38,14 @@ final class UdpRelay {
     private Selector selector;
     private DatagramChannel local;
     private DatagramChannel relay;
-    private Socket control;
+    private SocketChannel control;
     private SelectionKey relayKey;
+    private SelectionKey controlKey;
     private InetSocketAddress relayAddr;
     private byte[] targetHdr;
     private InetSocketAddress clientAddr;
     private long lastClientPacket;
-    private long lastReply;
-    private long lastDataSend;
+    private long firstUnansweredDataSend;
     private long nextAssocAttempt;
 
     UdpRelay(String proxyHost, int proxyPort, String targetHost, int targetPort, int listenPort) {
@@ -104,6 +109,7 @@ final class UdpRelay {
 
     private void closeRelay() {
         if (relayKey != null) { try { relayKey.cancel(); } catch (Exception ignored) {} relayKey = null; }
+        if (controlKey != null) { try { controlKey.cancel(); } catch (Exception ignored) {} controlKey = null; }
         if (relay != null) { try { relay.close(); } catch (Exception ignored) {} relay = null; }
         if (control != null) { try { control.close(); } catch (Exception ignored) {} control = null; }
     }
@@ -112,7 +118,9 @@ final class UdpRelay {
         closeRelay();
         try {
             Object[] r = Socks5.udpAssociate(proxyHost, proxyPort, 4000);
-            control = (Socket) r[0];
+            control = (SocketChannel) r[0];
+            control.configureBlocking(false);
+            controlKey = control.register(selector, SelectionKey.OP_READ, "control");
             String host = (String) r[1];
             int port = (Integer) r[2];
             relayAddr = new InetSocketAddress(InetAddress.getByName(host), port);
@@ -121,9 +129,7 @@ final class UdpRelay {
             relay.connect(relayAddr); // connected UDP socket drops datagrams from other sources
             relay.configureBlocking(false);
             relayKey = relay.register(selector, SelectionKey.OP_READ, "relay");
-            long now = System.currentTimeMillis();
-            lastReply = now;
-            lastDataSend = 0;
+            firstUnansweredDataSend = 0;
             Logx.i(TAG, "UDP associate -> " + relayAddr);
         } catch (IOException e) {
             closeRelay();
@@ -134,6 +140,7 @@ final class UdpRelay {
     private void loop() {
         ByteBuffer buf = ByteBuffer.allocateDirect(65536);
         ByteBuffer out = ByteBuffer.allocateDirect(65536 + 300);
+        ByteBuffer ctrlBuf = ByteBuffer.allocate(16);
         while (running) {
             try {
                 long now = System.currentTimeMillis();
@@ -141,16 +148,16 @@ final class UdpRelay {
                 if (clientAddr != null && now - lastClientPacket >= 300000L) {
                     clientAddr = null;
                 }
-                // Re-associate only when real non-keepalive traffic got no replies for 45s, never on a fixed timer.
-                boolean starved = lastDataSend > 0 && now - lastReply > 45000 && lastDataSend >= lastReply;
+                // Re-associate only when real non-keepalive traffic has gone unanswered for 45s after its first send.
+                boolean starved = isStarved(firstUnansweredDataSend, now, STARVE_TIMEOUT_MS);
                 if ((relay == null || starved) && now >= nextAssocAttempt) {
                     associate();
                 }
                 long selectMs = 5000L;
                 if (relay == null && nextAssocAttempt > now) {
                     selectMs = Math.min(selectMs, nextAssocAttempt - now);
-                } else if (lastDataSend > 0 && lastDataSend >= lastReply) {
-                    long untilStarved = 45000L - (now - lastReply);
+                } else if (firstUnansweredDataSend > 0) {
+                    long untilStarved = STARVE_TIMEOUT_MS - (now - firstUnansweredDataSend);
                     selectMs = Math.max(200L, Math.min(selectMs, untilStarved));
                 }
                 selector.select(selectMs);
@@ -160,7 +167,15 @@ final class UdpRelay {
                     SelectionKey k = it.next();
                     it.remove();
                     if (!k.isValid()) continue;
-                    if ("local".equals(k.attachment())) {
+                    if ("control".equals(k.attachment())) {
+                        ctrlBuf.clear();
+                        int r = control.read(ctrlBuf);
+                        if (r < 0) {
+                            Logx.w(TAG, "SOCKS5 UDP control closed; re-associating");
+                            closeRelay();
+                            nextAssocAttempt = 0;
+                        }
+                    } else if ("local".equals(k.attachment())) {
                         buf.clear();
                         SocketAddress from = local.receive(buf);
                         if (from == null) continue;
@@ -178,8 +193,9 @@ final class UdpRelay {
                         out.put(buf);
                         out.flip();
                         relay.write(out);
-                        long t = System.currentTimeMillis();
-                        if (len != WG_KEEPALIVE_LEN) lastDataSend = t;
+                        if (len != WG_KEEPALIVE_LEN && firstUnansweredDataSend == 0) {
+                            firstUnansweredDataSend = System.currentTimeMillis();
+                        }
                     } else if ("relay".equals(k.attachment())) {
                         buf.clear();
                         SocketAddress from = relay.receive(buf);
@@ -189,7 +205,7 @@ final class UdpRelay {
                         if (len < 10 || clientAddr == null) continue;
                         int off = udpHeaderLength(buf, len);
                         if (off > 0 && off < len) {
-                            lastReply = System.currentTimeMillis();
+                            firstUnansweredDataSend = 0;
                             buf.position(off);
                             buf.limit(len);
                             local.send(buf, clientAddr);

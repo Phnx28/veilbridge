@@ -20,6 +20,8 @@ public final class Prefs {
 
     private static volatile Cipher testCipher;
     private static volatile Cipher cachedCipher;
+    private static volatile String cachedToken;
+    private static volatile boolean tokenLoaded;
     private final SharedPreferences sp;
     private final Context appCtx;
 
@@ -28,7 +30,11 @@ public final class Prefs {
         sp = appCtx.getSharedPreferences(NAME, Context.MODE_PRIVATE);
     }
 
-    static void setCipherForTests(Cipher c) { testCipher = c; }
+    static void setCipherForTests(Cipher c) {
+        testCipher = c;
+        cachedToken = null;
+        tokenLoaded = false;
+    }
 
     private Cipher cipher() {
         if (testCipher != null) return testCipher;
@@ -72,6 +78,8 @@ public final class Prefs {
                 .remove("preferred_server").remove("wg_private").remove("wg_public")
                 .remove("device_hash").remove("device_id").remove("last_server")
                 .remove("last_internal_ip").remove("active_mode").apply();
+        cachedToken = null;
+        tokenLoaded = true;
         Logx.deleteLogFiles(appCtx);
     }
 
@@ -129,7 +137,7 @@ public final class Prefs {
     }
 
     // ----- Curated Aether bridge settings -----
-    public String mode() { return get("mode", "h2"); }
+    public String mode() { return get("mode", "h3"); }
     public String scan() { return get("scan", "balanced"); }
     public String noize() { return get("noize", ""); }
     public String exitLoc() { return get("exit_loc", ""); }
@@ -167,14 +175,27 @@ public final class Prefs {
     public String subscriber() { return get("subscriber", ""); }
     public void setSubscriber(String s) { set("subscriber", s); }
 
-    public String accessToken() { return getSecret("access_token"); }
+    public String accessToken() {
+        if (tokenLoaded) return cachedToken == null ? "" : cachedToken;
+        String val = getSecret("access_token");
+        cachedToken = val;
+        tokenLoaded = true;
+        return val;
+    }
+
     public String partnerBase() { return get("partner_base", ""); }
-    public void saveAuth(String token, String base) {
+
+    public boolean saveAuth(String token, String base) {
+        String clean = token == null ? "" : token;
         try {
-            sp.edit().putString("access_token", encryptValue(token == null ? "" : token))
+            sp.edit().putString("access_token", encryptValue(clean))
                     .putString("partner_base", base == null ? "" : base).apply();
+            cachedToken = clean;
+            tokenLoaded = true;
+            return true;
         } catch (Exception e) {
             Logx.w("HssPrefs", "failed to encrypt token");
+            return false;
         }
     }
 
