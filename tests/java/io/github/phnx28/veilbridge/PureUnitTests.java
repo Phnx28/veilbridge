@@ -427,6 +427,33 @@ public class PureUnitTests {
         check(excludesSample && singleOut.size() > 1,
                 "GeoRules.excludeCidrs excludes target IP from allowed routes");
 
+        // Regression test: GeoRules.loadExcludedCidrs merges adjacent/overlapping Iran ranges
+        // for API 33+ excludeRoute(), and loadAllowedIps keeps pure IPv4 complements (no ::/0,
+        // because netd rejects ::/0 without an IPv6 interface address).
+        java.io.File geoDir = java.nio.file.Files.createTempDirectory("vb-georules-test").toFile();
+        Context geoCtx = new Context();
+        geoCtx.filesDir = geoDir.getAbsolutePath();
+        java.io.File rulesFile = GeoRules.rulesFile(geoCtx);
+        try {
+            java.nio.file.Files.write(rulesFile.toPath(),
+                    "[{\"hostname\":\"192.0.2.0/25\",\"ip\":\"\"},{\"hostname\":\"192.0.2.128/25\",\"ip\":\"\"}]"
+                            .getBytes(StandardCharsets.UTF_8));
+            check(GeoRules.loadExcludedCidrs(geoCtx, false).isEmpty(),
+                    "GeoRules.loadExcludedCidrs returns empty when bypassIran is off");
+            List<String> excl = GeoRules.loadExcludedCidrs(geoCtx, true);
+            check(excl.equals(Collections.singletonList("192.0.2.0/24")),
+                    "GeoRules.loadExcludedCidrs merges adjacent excluded IPv4 ranges");
+            List<String> offIps = GeoRules.loadAllowedIps(geoCtx, false);
+            check(offIps.equals(Collections.singletonList("0.0.0.0/0")),
+                    "GeoRules.loadAllowedIps keeps 0.0.0.0/0 when bypassIran is off");
+            List<String> onIps = GeoRules.loadAllowedIps(geoCtx, true);
+            check(!onIps.contains("::/0") && !onIps.contains("0.0.0.0/0") && onIps.size() > 1,
+                    "GeoRules.loadAllowedIps returns IPv4-only complement routes without ::/0");
+        } finally {
+            rulesFile.delete();
+            geoDir.delete();
+        }
+
         Prefs pb = new Prefs(ctx);
         check(!pb.bypassIran() && pb.bypassApps().isEmpty(),
                 "Prefs defaults bypassIran OFF and bypassApps empty");

@@ -2,6 +2,12 @@
 
 Changes to VeilBridge, written in plain language.
 
+## [0.3.1] - 2026-12-28
+
+### Fixed
+- **IPv6 leak when Bypass Iran IPs is enabled** — turning on **Bypass Iran IPs** previously let IPv6 connections bypass the VPN, allowing some sanctioned services to see your real location in Iran. VeilBridge now keeps IPv6 blocked (`::/0 unreachable`) whenever Iran IP exclusions are active, matching normal full-tunnel behavior.
+- **Faster route setup on Android 13 and newer** — uses Android's built-in `excludeRoute` API for Iran IP exclusions (`~1,800` excluded ranges instead of `~9,800` allowed routes), while keeping the full IPv4 complement fallback for Android 10–12.
+
 ## [0.3] - 2026-12-28
 
 ### Added
@@ -32,6 +38,7 @@ Changes to VeilBridge, written in plain language.
 - New adaptive launcher icon and updated in-app logo mark.
 - Plain-language README with links to all open-source projects used.
 
+[0.3.1]: https://github.com/Phnx28/veilbridge/releases/tag/v0.3.1
 [0.3]: https://github.com/Phnx28/veilbridge/releases/tag/v0.3
 [0.2]: https://github.com/Phnx28/veilbridge/releases/tag/v0.2
 [0.1]: https://github.com/Phnx28/veilbridge/releases/tag/v0.1

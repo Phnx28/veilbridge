@@ -1,8 +1,13 @@
 package io.github.phnx28.veilbridge;
 
 import android.content.Context;
+import android.content.Intent;
+import android.net.IpPrefix;
+import android.net.VpnService;
+import android.os.Build;
 import android.os.Handler;
 import android.os.Looper;
+import android.os.ParcelFileDescriptor;
 import android.util.Base64;
 
 import com.wireguard.android.backend.GoBackend;
@@ -17,12 +22,15 @@ import com.wireguard.crypto.KeyPair;
 
 import org.json.JSONObject;
 
+import java.lang.reflect.Field;
+import java.lang.reflect.Method;
 import java.net.InetAddress;
 import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Set;
+import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.concurrent.Callable;
 import java.util.concurrent.ExecutionException;
@@ -411,11 +419,12 @@ public final class TunnelManager {
             if (stale(gen)) { finish(gen); return; }
             setStateIfCurrent(gen, State.CONNECTING, "Connecting…", "Opening the tunnel");
             try { KeepAliveService.showConnecting(app, "Opening the tunnel"); } catch (Throwable ignored) {}
+            final List<String> excludedCidrs = GeoRules.loadExcludedCidrs(app, p.bypassIran());
             final Config cfg = buildConfig(p, s, app.getPackageName(), relayPort);
             bg(() -> {
                 if (staleGen(gen)) return null;
                 if (backend == null) backend = new GoBackend(app);
-                backend.setState(tunnel, Tunnel.State.UP, cfg);
+                bringUpTunnel(app, cfg, excludedCidrs);
                 return null;
             });
             waitUp(gen);
@@ -453,10 +462,11 @@ public final class TunnelManager {
                         if (relay != null) { relay.stop(); relay = null; }
                         final int rp = startRelay(ns, socksPort, gen);
                         if (stale(gen)) { finish(gen); return; }
+                        final List<String> nExcluded = GeoRules.loadExcludedCidrs(app, p.bypassIran());
                         final Config ncfg = buildConfig(p, ns, app.getPackageName(), rp);
                         bg(() -> {
                             if (staleGen(gen)) return null;
-                            backend.setState(tunnel, Tunnel.State.UP, ncfg);
+                            bringUpTunnel(app, ncfg, nExcluded);
                             return null;
                         });
                         waitUp(gen);
@@ -573,6 +583,92 @@ public final class TunnelManager {
         }
     }
 
+    /**
+     * Brings up the WireGuard tunnel. When Iran IPv4 exclusions are active, builds
+     * VpnService.Builder directly without calling allowFamily(AF_INET6) so Android
+     * keeps ::/0 unreachable instead of leaking IPv6 outside the VPN (GoBackend calls
+     * allowFamily(AF_INET6) whenever no /0 route is passed). On API 33+, uses native
+     * excludeRoute() with 0.0.0.0/0; on API 29-32, adds complement IPv4 routes.
+     */
+    @SuppressWarnings("unchecked")
+    private void bringUpTunnel(Context app, Config cfg, List<String> excludedCidrs) throws Exception {
+        if (excludedCidrs == null || excludedCidrs.isEmpty()) {
+            backend.setState(tunnel, Tunnel.State.UP, cfg);
+            return;
+        }
+        if (GoBackend.VpnService.prepare(app) != null) {
+            throw new Exception("VPN permission not granted");
+        }
+        backend.setState(tunnel, Tunnel.State.DOWN, null);
+
+        Field svcField = GoBackend.class.getDeclaredField("vpnService");
+        svcField.setAccessible(true);
+        CompletableFuture<GoBackend.VpnService> fut =
+                (CompletableFuture<GoBackend.VpnService>) svcField.get(null);
+        if (!fut.isDone()) {
+            app.startService(new Intent(app, GoBackend.VpnService.class));
+        }
+        GoBackend.VpnService svc = fut.get(5, TimeUnit.SECONDS);
+        svc.setOwner(backend);
+
+        VpnService.Builder b = svc.getBuilder();
+        b.setSession(tunnel.getName());
+        Interface iface = cfg.getInterface();
+        for (String pkg : iface.getExcludedApplications()) {
+            b.addDisallowedApplication(pkg);
+        }
+        for (InetNetwork addr : iface.getAddresses()) {
+            b.addAddress(addr.getAddress(), addr.getMask());
+        }
+        for (InetAddress dns : iface.getDnsServers()) {
+            b.addDnsServer(dns.getHostAddress());
+        }
+        if (Build.VERSION.SDK_INT >= 33) {
+            b.addRoute("0.0.0.0", 0);
+            for (String cidr : excludedCidrs) {
+                int slash = cidr.indexOf('/');
+                b.excludeRoute(new IpPrefix(
+                        InetAddress.getByName(cidr.substring(0, slash)),
+                        Integer.parseInt(cidr.substring(slash + 1))));
+            }
+        } else {
+            for (String cidr : GeoRules.excludeCidrs(excludedCidrs)) {
+                int slash = cidr.indexOf('/');
+                b.addRoute(
+                        InetAddress.getByName(cidr.substring(0, slash)),
+                        Integer.parseInt(cidr.substring(slash + 1)));
+            }
+        }
+        b.setMtu(iface.getMtu().orElse(1120));
+        b.setMetered(false);
+        svc.setUnderlyingNetworks(null);
+        b.setBlocking(true);
+
+        int handle;
+        try (ParcelFileDescriptor pfd = b.establish()) {
+            if (pfd == null) {
+                throw new Exception("VpnService.Builder.establish() returned null");
+            }
+            Method wgTurnOn = GoBackend.class.getDeclaredMethod("wgTurnOn", String.class, int.class, String.class);
+            wgTurnOn.setAccessible(true);
+            handle = (Integer) wgTurnOn.invoke(null, tunnel.getName(), pfd.detachFd(), cfg.toWgUserspaceString());
+        }
+        if (handle < 0) {
+            throw new Exception("WireGuard activation error (" + handle + ")");
+        }
+
+        Field handleField = GoBackend.class.getDeclaredField("currentTunnelHandle");
+        handleField.setAccessible(true);
+        handleField.setInt(backend, handle);
+        Field tunField = GoBackend.class.getDeclaredField("currentTunnel");
+        tunField.setAccessible(true);
+        tunField.set(backend, tunnel);
+        Field cfgField = GoBackend.class.getDeclaredField("currentConfig");
+        cfgField.setAccessible(true);
+        cfgField.set(backend, cfg);
+        tunnel.onStateChange(Tunnel.State.UP);
+    }
+
     // ------------------------------------------------------------------
     // WireGuard config
     // ------------------------------------------------------------------
@@ -592,12 +688,7 @@ public final class TunnelManager {
         Peer.Builder pb = new Peer.Builder();
         pb.setPublicKey(Key.fromBase64(s.serverPublicKey));
         pb.setEndpoint(InetEndpoint.parse("127.0.0.1:" + relayPort));
-        List<String> allowedIps = appCtx != null
-                ? GeoRules.loadAllowedIps(appCtx, p.bypassIran())
-                : java.util.Collections.singletonList("0.0.0.0/0");
-        for (String cidr : allowedIps) {
-            pb.addAllowedIp(InetNetwork.parse(cidr)); // No IPv6 routes/allowFamily: Android VpnService blocks IPv6 by default.
-        }
+        pb.addAllowedIp(InetNetwork.parse("0.0.0.0/0"));
         pb.setPersistentKeepalive(25);
         return new Config.Builder().setInterface(ib.build()).addPeer(pb.build()).build();
     }

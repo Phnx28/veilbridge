@@ -121,8 +121,7 @@ final class GeoRules {
         }
     }
 
-    /** Computes 0.0.0.0/0 minus all valid excluded IPv4 CIDRs as minimal aligned AllowedIPs. */
-    static List<String> excludeCidrs(List<String> excluded) {
+    private static List<long[]> mergeRanges(List<String> excluded) {
         List<long[]> ranges = new ArrayList<>();
         if (excluded != null) {
             for (String c : excluded) {
@@ -130,9 +129,7 @@ final class GeoRules {
                 if (r != null) ranges.add(r);
             }
         }
-        if (ranges.isEmpty()) {
-            return Collections.singletonList("0.0.0.0/0");
-        }
+        if (ranges.isEmpty()) return Collections.emptyList();
         ranges.sort(Comparator.comparingLong((long[] a) -> a[0]).thenComparingLong(a -> a[1]));
 
         // Merge overlapping and adjacent ranges.
@@ -150,6 +147,26 @@ final class GeoRules {
             }
         }
         merged.add(new long[]{curStart, curEnd});
+        return merged;
+    }
+
+    /** Returns minimal merged IPv4 CIDRs covering all valid excluded ranges. */
+    static List<String> mergeCidrs(List<String> excluded) {
+        List<long[]> merged = mergeRanges(excluded);
+        if (merged.isEmpty()) return Collections.emptyList();
+        List<String> out = new ArrayList<>();
+        for (long[] r : merged) {
+            appendRangeAsCidrs(r[0], r[1], out);
+        }
+        return out;
+    }
+
+    /** Computes 0.0.0.0/0 minus all valid excluded IPv4 CIDRs as minimal aligned AllowedIPs. */
+    static List<String> excludeCidrs(List<String> excluded) {
+        List<long[]> merged = mergeRanges(excluded);
+        if (merged.isEmpty()) {
+            return Collections.singletonList("0.0.0.0/0");
+        }
 
         // Take complement inside [0, 0xFFFFFFFF].
         List<String> allowed = new ArrayList<>();
@@ -167,25 +184,36 @@ final class GeoRules {
         return allowed;
     }
 
-    /** Loads AllowedIPs for WireGuard: full 0.0.0.0/0 when disabled or rules are missing. */
-    static List<String> loadAllowedIps(Context ctx, boolean bypassIran) {
-        if (!bypassIran) return Collections.singletonList("0.0.0.0/0");
+    /** Loads merged Iran IPv4 CIDRs to exclude from the VPN, or empty when disabled or unavailable. */
+    static List<String> loadExcludedCidrs(Context ctx, boolean bypassIran) {
+        if (!bypassIran) return Collections.emptyList();
         File f = rulesFile(ctx);
         if (!f.isFile()) {
             Logx.w(TAG, "Iran bypass enabled but rules file missing; using full tunnel");
-            return Collections.singletonList("0.0.0.0/0");
+            return Collections.emptyList();
         }
         try {
             String raw = new String(Files.readAllBytes(f.toPath()), StandardCharsets.UTF_8);
             List<String> cidrs = parseAmneziaJson(raw);
-            if (cidrs.isEmpty()) return Collections.singletonList("0.0.0.0/0");
-            List<String> allowed = excludeCidrs(cidrs);
-            Logx.i(TAG, "Iran bypass loaded: excluded=" + cidrs.size() + " allowedRoutes=" + allowed.size());
-            return allowed;
+            if (cidrs.isEmpty()) return Collections.emptyList();
+            List<String> merged = mergeCidrs(cidrs);
+            Logx.i(TAG, "Iran bypass loaded: raw=" + cidrs.size() + " mergedExcluded=" + merged.size());
+            return merged;
         } catch (Exception e) {
             Logx.w(TAG, "failed to load Iran rules: " + e.getMessage());
-            return Collections.singletonList("0.0.0.0/0");
+            return Collections.emptyList();
         }
+    }
+
+    /**
+     * Loads IPv4-only AllowedIPs for pre-API-33 split routing: 0.0.0.0/0 when disabled
+     * or missing, otherwise complement IPv4 CIDRs (no ::/0; IPv6 is blocked by omitting
+     * allowFamily(AF_INET6) when building the VpnService interface).
+     */
+    static List<String> loadAllowedIps(Context ctx, boolean bypassIran) {
+        List<String> excluded = loadExcludedCidrs(ctx, bypassIran);
+        if (excluded.isEmpty()) return Collections.singletonList("0.0.0.0/0");
+        return excludeCidrs(excluded);
     }
 
     private static Http.Response getWithRedirects(String url, String proxyHost, int proxyPort, int timeoutMs) throws IOException {

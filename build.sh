@@ -23,7 +23,7 @@
 #   BUILD_TOOLS_VERSION              default 36.0.0
 #   API_LEVEL                        platform android.jar level, default 36
 #   MIN_SDK / TARGET_SDK             default 29 / 34
-#   VERSION_CODE / VERSION_NAME      default 3 / 0.3
+#   VERSION_CODE / VERSION_NAME      default 4 / 0.3.1
 #   ABIS                             default "arm64-v8a" (space-separated list)
 #   PACKAGE_NAME                     expected manifest package, default io.github.phnx28.veilbridge
 #   JNI_DIR                          extra native libs dir with <abi>/*.so
@@ -76,8 +76,8 @@ ANDROID_JAR="$SDK/platforms/android-$API_LEVEL/android.jar"
 
 MIN_SDK="${MIN_SDK:-29}"
 TARGET_SDK="${TARGET_SDK:-34}"
-VERSION_CODE="${VERSION_CODE:-3}"
-VERSION_NAME="${VERSION_NAME:-0.3}"
+VERSION_CODE="${VERSION_CODE:-4}"
+VERSION_NAME="${VERSION_NAME:-0.3.1}"
 ABIS="${ABIS:-arm64-v8a}"
 JNI_DIR="${JNI_DIR:-$ROOT/jniLibs}"
 EXPECTED_PACKAGE="${PACKAGE_NAME:-io.github.phnx28.veilbridge}"

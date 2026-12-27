@@ -51,7 +51,7 @@ export KEYSTORE_PASS=change-me
 
 The output file is `out/VeilBridge.apk`. To sign with your own keystore file instead, point `SIGNING_PROPS` to a file outside the repository containing `storeFile`, `storePassword`, `keyAlias`, and `keyPassword`.
 
-You can override build defaults with `VERSION_CODE` (`3`), `VERSION_NAME` (`0.3`), `MIN_SDK` (`29`), `TARGET_SDK` (`34`), and `ABIS` (`arm64-v8a`).
+You can override build defaults with `VERSION_CODE` (`4`), `VERSION_NAME` (`0.3.1`), `MIN_SDK` (`29`), `TARGET_SDK` (`34`), and `ABIS` (`arm64-v8a`).
 
 ## Run tests
 
