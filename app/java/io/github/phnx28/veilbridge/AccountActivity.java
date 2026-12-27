@@ -2,6 +2,9 @@ package io.github.phnx28.veilbridge;
 
 import android.app.Activity;
 import android.app.AlertDialog;
+import android.content.ActivityNotFoundException;
+import android.content.Intent;
+import android.net.Uri;
 import android.os.Bundle;
 import android.text.method.HideReturnsTransformationMethod;
 import android.text.method.PasswordTransformationMethod;
@@ -16,6 +19,7 @@ import android.widget.Toast;
 
 /** Sign in, create a free Hotspot Shield account, or clear saved credentials. */
 public final class AccountActivity extends Activity {
+    private static final String SIGNUP_URL = "https://app.hotspotshield.com/sign-up";
     private EditText etEmail, etPassword;
     private Button btnSignIn, btnSignUp, btnSignOut;
     private ImageButton btnTogglePassword;
@@ -60,8 +64,8 @@ public final class AccountActivity extends Activity {
         syncAccountCard();
 
         btnTogglePassword.setOnClickListener(v -> togglePassword());
-        btnSignIn.setOnClickListener(v -> submit(false));
-        btnSignUp.setOnClickListener(v -> submit(true));
+        btnSignIn.setOnClickListener(v -> submit());
+        btnSignUp.setOnClickListener(v -> openSignUp());
         findViewById(R.id.btnLog).setOnClickListener(v -> LogDialog.show(this, "VeilBridge log"));
         btnSignOut.setOnClickListener(v -> {
             if (busy) return;
@@ -148,7 +152,16 @@ public final class AccountActivity extends Activity {
         btnSignOut.setAlpha(on ? 0.45f : 1f);
     }
 
-    private void submit(boolean signup) {
+    private void openSignUp() {
+        if (busy) return;
+        try {
+            startActivity(new Intent(Intent.ACTION_VIEW, Uri.parse(SIGNUP_URL)));
+        } catch (ActivityNotFoundException e) {
+            Toast.makeText(this, "No browser found. Open " + SIGNUP_URL, Toast.LENGTH_LONG).show();
+        }
+    }
+
+    private void submit() {
         if (busy) return;
         String email = etEmail.getText().toString().trim();
         String password = etPassword.getText().toString();
@@ -167,10 +180,10 @@ public final class AccountActivity extends Activity {
             return;
         }
         setBusy(true);
-        (signup ? btnSignUp : btnSignIn).setText(signup ? "Creating…" : "Signing in…");
-        showStatus(signup ? "Creating account" : "Signing in", "", R.drawable.bg_card, R.color.text_dim);
-        KeepAliveService.start(this, signup ? "Creating account…" : "Signing in…");
-        TunnelManager.get().account(this, email, password, signup, new TunnelManager.AccountListener() {
+        btnSignIn.setText("Signing in…");
+        showStatus("Signing in", "", R.drawable.bg_card, R.color.text_dim);
+        KeepAliveService.start(this, "Signing in…");
+        TunnelManager.get().account(this, email, password, false, new TunnelManager.AccountListener() {
             @Override
             public void onProgress(String message) {
                 if (!destroyed && !isFinishing()) tvStatus.setText(message);
@@ -181,7 +194,6 @@ public final class AccountActivity extends Activity {
                 if (destroyed || isFinishing()) return;
                 setBusy(false);
                 btnSignIn.setText("Sign in");
-                btnSignUp.setText("Create free account");
                 if (ok) {
                     etPassword.setText("");
                     syncAccountCard();
