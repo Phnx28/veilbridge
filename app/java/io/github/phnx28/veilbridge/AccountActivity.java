@@ -85,6 +85,7 @@ public final class AccountActivity extends Activity {
         final android.content.Context app = getApplicationContext();
         TunnelManager.get().stop();
         try { KeepAliveService.stop(app); } catch (Throwable ignored) {}
+        try { KeepAliveService.cancelDisconnected(app); } catch (Throwable ignored) {}
         new Thread(() -> {
             try { AetherProcess.shared(app).stop(); } catch (Throwable ignored) {}
             prefs.clearAccount();

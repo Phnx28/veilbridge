@@ -6,7 +6,9 @@ import android.content.SharedPreferences;
 import com.wireguard.crypto.KeyPair;
 
 import java.security.SecureRandom;
+import java.util.HashSet;
 import java.util.Locale;
+import java.util.Set;
 
 /** Persistent settings + account state. Secrets encrypted with Android Keystore. */
 public final class Prefs {
@@ -213,4 +215,22 @@ public final class Prefs {
                 .putString("location_label", label == null ? "" : label).apply();
     }
     public String preferredServer() { return get("preferred_server", ""); }
+
+    // ----- Routing: Iran geo bypass & custom bypass apps -----
+    public boolean bypassIran() { return sp.getBoolean("bypass_iran", false); }
+    public void setBypassIran(boolean on) { sp.edit().putBoolean("bypass_iran", on).apply(); }
+    public int geoRulesCount() { return (int) sp.getLong("geo_rules_count", 0L); }
+    public long geoRulesAt() { return sp.getLong("geo_rules_at", 0L); }
+    public void setGeoRulesMeta(int count, long atMs) {
+        sp.edit().putLong("geo_rules_count", count).putLong("geo_rules_at", atMs).apply();
+    }
+
+    public Set<String> bypassApps() {
+        Set<String> raw = sp.getStringSet("bypass_apps", null);
+        return raw == null ? new HashSet<>() : new HashSet<>(raw);
+    }
+
+    public void setBypassApps(Set<String> pkgs) {
+        sp.edit().putStringSet("bypass_apps", pkgs == null ? new HashSet<>() : new HashSet<>(pkgs)).apply();
+    }
 }

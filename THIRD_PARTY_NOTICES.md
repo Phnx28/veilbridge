@@ -22,6 +22,11 @@
 
 - VeilBridge's Hotspot Shield API and WireGuard client code is original code for protocol interoperability. "Hotspot Shield" is a trademark of its owner and is used here only to describe protocol compatibility.
 
+## FDeghy Iran-v2ray-rules (optional runtime download, not vendored)
+
+- Source: https://github.com/FDeghy/Iran-v2ray-rules
+- File optionally downloaded when the user taps **Update geo rules** in Settings: `amnezia-ir-ipv4.json` from the latest GitHub release. Used only for optional IPv4 bypass routing.
+
 ## Be Vietnam Pro
 
 - Bundled files: `app/res/font/bevietnampro_regular.ttf`, `bevietnampro_medium.ttf`, `bevietnampro_semibold.ttf`, and `bevietnampro_bold.ttf`.

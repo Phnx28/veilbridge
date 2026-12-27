@@ -513,6 +513,21 @@
                     android:textSize="14sp" />
             </LinearLayout>
 
+            <!-- Shown only while connected and settings/server changed -->
+            <Button
+                android:id="@+id/btnReconnect"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="14dp"
+                android:background="@drawable/btn_primary"
+                android:fontFamily="@font/bevietnampro_bold"
+                android:minHeight="52dp"
+                android:text="Reconnect to apply changes"
+                android:textAllCaps="false"
+                android:textColor="@color/button_text_primary"
+                android:textSize="15sp"
+                android:visibility="gone" />
+
             <!-- Primary full-width route CTA -->
             <Button
                 android:id="@+id/btnConnect"

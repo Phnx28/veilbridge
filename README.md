@@ -51,7 +51,7 @@ export KEYSTORE_PASS=change-me
 
 The output file is `out/VeilBridge.apk`. To sign with your own keystore file instead, point `SIGNING_PROPS` to a file outside the repository containing `storeFile`, `storePassword`, `keyAlias`, and `keyPassword`.
 
-You can override build defaults with `VERSION_CODE` (`2`), `VERSION_NAME` (`0.2`), `MIN_SDK` (`29`), `TARGET_SDK` (`34`), and `ABIS` (`arm64-v8a`).
+You can override build defaults with `VERSION_CODE` (`3`), `VERSION_NAME` (`0.3`), `MIN_SDK` (`29`), `TARGET_SDK` (`34`), and `ABIS` (`arm64-v8a`).
 
 ## Run tests
 
@@ -72,6 +72,7 @@ Thank you to the projects and authors that make VeilBridge possible:
 - [Instrument Serif](https://github.com/Instrument/instrument-serif) — heading and title font. Licensed under SIL OFL 1.1.
 - [Material Icons](https://github.com/google/material-design-icons) — vector icons. Licensed under Apache-2.0.
 - [JSON-java (`org.json`)](https://github.com/stleary/JSON-java) — used only when running the unit tests.
+- [FDeghy/Iran-v2ray-rules](https://github.com/FDeghy/Iran-v2ray-rules) — optional Iran IPv4 bypass list (`amnezia-ir-ipv4.json`), downloaded only when you tap **Update geo rules**.
 
 ## License
 

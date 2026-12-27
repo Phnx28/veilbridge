@@ -7,6 +7,7 @@ import android.os.Bundle;
 import android.view.View;
 import android.widget.AdapterView;
 import android.widget.ArrayAdapter;
+import android.widget.Button;
 import android.widget.CheckBox;
 import android.widget.LinearLayout;
 import android.widget.Spinner;
@@ -19,10 +20,12 @@ import java.util.Arrays;
 public final class SettingsActivity extends Activity {
     private Prefs prefs;
     private Spinner spMode, spSni, spScan, spExit, spNoize;
-    private CheckBox cbFragment;
+    private CheckBox cbFragment, cbBypassIran;
+    private Button btnUpdateGeo;
     private LinearLayout groupNoize, groupFragment;
-    private TextView tvExitSummary, badgeExitSettings;
+    private TextView tvExitSummary, badgeExitSettings, tvGeoStatus, tvBypassAppsSummary;
     private boolean animateChanges;
+    private boolean updatingGeo;
 
     @Override
     protected void onCreate(Bundle savedInstanceState) {
@@ -37,6 +40,10 @@ public final class SettingsActivity extends Activity {
         spExit = findViewById(R.id.spExit);
         spNoize = findViewById(R.id.spNoize);
         cbFragment = findViewById(R.id.cbFragment);
+        cbBypassIran = findViewById(R.id.cbBypassIran);
+        btnUpdateGeo = findViewById(R.id.btnUpdateGeo);
+        tvGeoStatus = findViewById(R.id.tvGeoStatus);
+        tvBypassAppsSummary = findViewById(R.id.tvBypassAppsSummary);
         groupNoize = findViewById(R.id.groupNoize);
         groupFragment = findViewById(R.id.groupFragment);
         tvExitSummary = findViewById(R.id.tvExitSummary);
@@ -51,6 +58,19 @@ public final class SettingsActivity extends Activity {
         bindSpinner(spExit, Modes.EXIT_LABELS, Modes.exitIndex(prefs.exitLoc()));
         bindSpinner(spNoize, Modes.NOIZE_LABELS, Modes.noizeIndex(prefs.noize()));
         cbFragment.setChecked(prefs.fragmentHello());
+        cbBypassIran.setChecked(prefs.bypassIran());
+        cbBypassIran.setOnCheckedChangeListener((btn, checked) -> {
+            prefs.setBypassIran(checked);
+            if (checked && !GeoRules.hasRules(this) && !updatingGeo) {
+                Toast.makeText(this, "Tap Update geo rules to download the Iran IP list", Toast.LENGTH_SHORT).show();
+            }
+        });
+        btnUpdateGeo.setOnClickListener(v -> startGeoUpdate());
+        findViewById(R.id.rowBypassApps).setOnClickListener(v -> {
+            android.content.Intent i = new android.content.Intent(this, BypassAppsActivity.class);
+            startActivity(i);
+        });
+        updateGeoStatus();
 
         AdapterView.OnItemSelectedListener onChanged = new AdapterView.OnItemSelectedListener() {
             @Override public void onItemSelected(AdapterView<?> parent, View view, int pos, long id) {
@@ -94,6 +114,41 @@ public final class SettingsActivity extends Activity {
         badgeExitSettings.setTypeface(badge.equals("AUTO")
                 ? getResources().getFont(R.font.bevietnampro_semibold)
                 : Typeface.DEFAULT);
+        int bypassCount = prefs.bypassApps().size();
+        tvBypassAppsSummary.setText(bypassCount == 0 ? "None" : (bypassCount == 1 ? "1 app bypassed" : bypassCount + " apps bypassed"));
+        updateGeoStatus();
+    }
+
+    private void updateGeoStatus() {
+        if (updatingGeo) {
+            tvGeoStatus.setText("Downloading Iran IPv4 rules…");
+            return;
+        }
+        int count = prefs.geoRulesCount();
+        long at = prefs.geoRulesAt();
+        if (count > 0 && GeoRules.hasRules(this)) {
+            long ageMin = Math.max(0L, (System.currentTimeMillis() - at) / 60_000L);
+            String age = ageMin < 1 ? "just now" : (ageMin < 60 ? ageMin + " min ago" : (ageMin / 60) + " h ago");
+            tvGeoStatus.setText(count + " ranges · updated " + age + " · FDeghy/Iran-v2ray-rules");
+        } else {
+            tvGeoStatus.setText("Not downloaded · FDeghy/Iran-v2ray-rules");
+        }
+    }
+
+    private void startGeoUpdate() {
+        if (updatingGeo) return;
+        updatingGeo = true;
+        btnUpdateGeo.setEnabled(false);
+        btnUpdateGeo.setText("Updating…");
+        updateGeoStatus();
+        TunnelManager.get().updateGeoRules(this, (ok, message, count) -> {
+            if (isFinishing() || isDestroyed()) return;
+            updatingGeo = false;
+            btnUpdateGeo.setEnabled(true);
+            btnUpdateGeo.setText("Update geo rules");
+            updateGeoStatus();
+            Toast.makeText(this, message, Toast.LENGTH_SHORT).show();
+        });
     }
 
     private static int sel(Spinner s, int len) {

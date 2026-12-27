@@ -72,10 +72,10 @@ jobs:
             export KEY_PASS="$KEYSTORE_PASS"
           fi
           if [[ "$GITHUB_REF" == refs/tags/v* ]]; then
-            export VERSION_CODE="${GITHUB_RUN_NUMBER:-2}"
+            export VERSION_CODE="${GITHUB_RUN_NUMBER:-3}"
             export VERSION_NAME="${GITHUB_REF_NAME#v}"
           else
-            export VERSION_CODE="2"
+            export VERSION_CODE="3"
           fi
           bash build.sh
 

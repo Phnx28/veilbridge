@@ -18,11 +18,14 @@ public class Context {
             public String getString(String k, String d) { Object v = m.get(k); return v instanceof String ? (String) v : d; }
             public long getLong(String k, long d) { Object v = m.get(k); return v instanceof Long ? (Long) v : d; }
             public boolean getBoolean(String k, boolean d) { Object v = m.get(k); return v instanceof Boolean ? (Boolean) v : d; }
+            @SuppressWarnings("unchecked")
+            public Set<String> getStringSet(String k, Set<String> d) { Object v = m.get(k); return v instanceof Set ? (Set<String>) v : d; }
             public Editor edit() { return new Editor() {
                 final Map<String, Object> put = new HashMap<>(); final Set<String> rem = new HashSet<>(); boolean clr;
                 public Editor putString(String k, String v) { put.put(k, v); return this; }
                 public Editor putLong(String k, long v) { put.put(k, v); return this; }
                 public Editor putBoolean(String k, boolean v) { put.put(k, v); return this; }
+                public Editor putStringSet(String k, Set<String> v) { put.put(k, v == null ? null : new HashSet<>(v)); return this; }
                 public Editor remove(String k) { rem.add(k); return this; }
                 public Editor clear() { clr = true; return this; }
                 public void apply() { if (clr) m.clear(); for (String k : rem) m.remove(k); m.putAll(put); }

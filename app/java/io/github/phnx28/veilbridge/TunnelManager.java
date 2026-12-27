@@ -20,7 +20,9 @@ import org.json.JSONObject;
 import java.net.InetAddress;
 import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
+import java.util.HashSet;
 import java.util.List;
+import java.util.Set;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.concurrent.Callable;
 import java.util.concurrent.ExecutionException;
@@ -58,6 +60,10 @@ public final class TunnelManager {
         void onDone(boolean ok, String message, org.json.JSONArray locations);
     }
 
+    public interface GeoRulesListener {
+        void onDone(boolean ok, String message, int count);
+    }
+
     private static TunnelManager INSTANCE;
 
     public static synchronized TunnelManager get() {
@@ -81,10 +87,16 @@ public final class TunnelManager {
     private volatile State state = State.DISCONNECTED;
     private volatile String message = "Disconnected";
     private volatile String detail = "";
+    private volatile String activeModeSnap = "";
     private volatile String activeSni = "";
     private volatile String activeScan = "";
+    private volatile String activeNoize = "";
+    private volatile boolean activeFragment;
+    private volatile String activeExitLoc = "";
     private volatile String activeLocation = "";
     private volatile String activeLocationLabel = "";
+    private volatile boolean activeBypassIran;
+    private volatile Set<String> activeBypassApps = new HashSet<>();
     private volatile Listener listener;
     private volatile Thread worker;
     private volatile AetherProcess aether;
@@ -110,10 +122,21 @@ public final class TunnelManager {
     public String message() { return message; }
     public String detail() { return detail; }
     public String info() { return info; }
+    public String activeModeSnap() { return activeModeSnap; }
     public String activeSni() { return activeSni; }
     public String activeScan() { return activeScan; }
+    public String activeNoize() { return activeNoize; }
+    public boolean activeFragment() { return activeFragment; }
+    public String activeExitLoc() { return activeExitLoc; }
     public String activeLocation() { return activeLocation; }
     public String activeLocationLabel() { return activeLocationLabel; }
+    public boolean activeBypassIran() { return activeBypassIran; }
+    public Set<String> activeBypassApps() { return new HashSet<>(activeBypassApps); }
+
+    private static String locationDisplay(String raw, String label) {
+        if (label != null && !label.isEmpty()) return label;
+        return (raw == null || raw.isEmpty()) ? "Automatic" : raw;
+    }
 
     private void cancelWarmTimer() {
         synchronized (idleExec) {
@@ -249,9 +272,29 @@ public final class TunnelManager {
         if (a != null) async("aether-stop", () -> a.release(OWNER_WG));
         Thread t = worker;
         if (t != null) t.interrupt();
-        try { if (appCtx != null) KeepAliveService.stop(appCtx); } catch (Throwable ignored) {}
+        try {
+            if (appCtx != null) {
+                KeepAliveService.stop(appCtx);
+                Prefs p = new Prefs(appCtx);
+                KeepAliveService.showDisconnected(appCtx, locationDisplay(p.location(), p.locationLabel()));
+            }
+        } catch (Throwable ignored) {}
         setState(State.DISCONNECTED, "Disconnected", "");
         info = "";
+        clearActiveSnapshot();
+    }
+
+    private void clearActiveSnapshot() {
+        activeModeSnap = "";
+        activeSni = "";
+        activeScan = "";
+        activeNoize = "";
+        activeFragment = false;
+        activeExitLoc = "";
+        activeLocation = "";
+        activeLocationLabel = "";
+        activeBypassIran = false;
+        activeBypassApps = new HashSet<>();
     }
 
     public boolean isRunning() {
@@ -276,7 +319,11 @@ public final class TunnelManager {
             aether = ap;
             appCtx = app;
             Logx.i(TAG, "shared Aether bridge ready activeMode=" + active + " owner=" + owner);
-            try { KeepAliveService.start(app, "VeilBridge active"); } catch (Throwable ignored) {}
+            if (OWNER_WG.equals(owner)) {
+                try { KeepAliveService.showConnecting(app, "Aether bridge ready"); } catch (Throwable ignored) {}
+            } else {
+                try { KeepAliveService.start(app, "Aether bridge active"); } catch (Throwable ignored) {}
+            }
             return ap;
         }
     }
@@ -335,10 +382,17 @@ public final class TunnelManager {
                 return;
             }
             setStateIfCurrent(gen, State.CONNECTING, "Connecting…", "Starting Aether engine");
+            activeModeSnap = p.mode();
             activeSni = p.sni();
             activeScan = p.scan();
+            activeNoize = p.noize();
+            activeFragment = p.fragmentHello();
+            activeExitLoc = p.exitLoc();
             activeLocation = p.location();
             activeLocationLabel = p.locationLabel();
+            activeBypassIran = p.bypassIran();
+            activeBypassApps = p.bypassApps();
+            try { KeepAliveService.showConnecting(app, "Starting Aether engine"); } catch (Throwable ignored) {}
             Logx.i(TAG, "starting Aether");
             AetherProcess ap = ensureAether(app, p, gen, OWNER_WG);
             final int socksPort = ap.socksPort();
@@ -347,13 +401,16 @@ public final class TunnelManager {
             appCtx = app;
             setStateIfCurrent(gen, State.CONNECTING, "Connecting…", "Aether bridge ready");
             setStateIfCurrent(gen, State.CONNECTING, "Connecting…", "Signing in to Hotspot Shield");
+            try { KeepAliveService.showConnecting(app, "Signing in to Hotspot Shield"); } catch (Throwable ignored) {}
             Session s = establishRetry(p, socksPort, gen);
             if (stale(gen)) { finish(gen); return; }
             Logx.i(TAG, "session ok server=" + s.serverAddress + " peer=" + s.connectIp + ":" + s.connectPort + " ip=" + s.internalIp);
             setStateIfCurrent(gen, State.CONNECTING, "Connecting…", "Negotiating WireGuard session");
+            try { KeepAliveService.showConnecting(app, "Negotiating WireGuard session"); } catch (Throwable ignored) {}
             final int relayPort = startRelay(s, socksPort, gen);
             if (stale(gen)) { finish(gen); return; }
             setStateIfCurrent(gen, State.CONNECTING, "Connecting…", "Opening the tunnel");
+            try { KeepAliveService.showConnecting(app, "Opening the tunnel"); } catch (Throwable ignored) {}
             final Config cfg = buildConfig(p, s, app.getPackageName(), relayPort);
             bg(() -> {
                 if (staleGen(gen)) return null;
@@ -367,6 +424,7 @@ public final class TunnelManager {
             info = "Aether exit → Hotspot Shield " + s.serverAddress + " · tunnel IP " + s.internalIp;
             setStateIfCurrent(gen, State.CONNECTED, "Connected",
                     "HS exit via " + s.serverAddress + " · " + s.internalIp);
+            try { KeepAliveService.showConnected(app, locationDisplay(activeLocation, activeLocationLabel)); } catch (Throwable ignored) {}
             long nextRefresh = System.currentTimeMillis() + refreshMillis(s);
             while (!stale(gen)) {
                 try {
@@ -444,12 +502,15 @@ public final class TunnelManager {
         synchronized (this) {
             if (gen != generation.get()) return;
             intentionalDown = true;
-            try { if (appCtx != null) KeepAliveService.stop(appCtx); } catch (Throwable ignored) {}
+            try {
+                if (appCtx != null) {
+                    KeepAliveService.stop(appCtx);
+                    Prefs p = new Prefs(appCtx);
+                    KeepAliveService.showDisconnected(appCtx, locationDisplay(p.location(), p.locationLabel()));
+                }
+            } catch (Throwable ignored) {}
             info = "";
-            activeSni = "";
-            activeScan = "";
-            activeLocation = "";
-            activeLocationLabel = "";
+            clearActiveSnapshot();
             if (worker == Thread.currentThread()) worker = null;
             setState(target, msg, detail);
         }
@@ -520,6 +581,10 @@ public final class TunnelManager {
         Interface.Builder ib = new Interface.Builder();
         ib.setKeyPair(kp);
         ib.excludeApplication(packageName);   // the app (and its Aether child) must bypass the VPN
+        for (String pkg : p.bypassApps()) {
+            if (pkg == null || pkg.isEmpty() || packageName.equals(pkg)) continue;
+            try { ib.excludeApplication(pkg); } catch (Exception ignored) {}
+        }
         ib.addAddress(InetNetwork.parse(s.internalIp + "/" + s.internalIpLen));
         String dns = s.dns != null && s.dns.matches("\\d+\\.\\d+\\.\\d+\\.\\d+") ? s.dns : "1.1.1.1";
         ib.addDnsServer(InetAddress.getByName(dns));
@@ -527,7 +592,12 @@ public final class TunnelManager {
         Peer.Builder pb = new Peer.Builder();
         pb.setPublicKey(Key.fromBase64(s.serverPublicKey));
         pb.setEndpoint(InetEndpoint.parse("127.0.0.1:" + relayPort));
-        pb.addAllowedIp(InetNetwork.parse("0.0.0.0/0")); // No IPv6 routes/allowFamily: Android VpnService blocks IPv6 by default (no bypass leak).
+        List<String> allowedIps = appCtx != null
+                ? GeoRules.loadAllowedIps(appCtx, p.bypassIran())
+                : java.util.Collections.singletonList("0.0.0.0/0");
+        for (String cidr : allowedIps) {
+            pb.addAllowedIp(InetNetwork.parse(cidr)); // No IPv6 routes/allowFamily: Android VpnService blocks IPv6 by default.
+        }
         pb.setPersistentKeepalive(25);
         return new Config.Builder().setInterface(ib.build()).addPeer(pb.build()).build();
     }
@@ -633,6 +703,49 @@ public final class TunnelManager {
         p.set("last_server", s.serverAddress);
         p.set("last_internal_ip", s.internalIp);
         return s;
+    }
+
+    // ------------------------------------------------------------------
+    // Iran IPv4 geo rules updater (tries direct first, then Aether SOCKS5)
+    // ------------------------------------------------------------------
+    public void updateGeoRules(final Context ctx, final GeoRulesListener cb) {
+        final Context app = ctx.getApplicationContext();
+        appCtx = app;
+        final int flowGen = generation.get();
+        new Thread(() -> {
+            boolean ok = false;
+            int count = 0;
+            String msg = "Failed";
+            try {
+                try {
+                    count = GeoRules.downloadLatest(app, null, 0);
+                    ok = true;
+                    msg = count + " Iran IPv4 ranges updated";
+                } catch (Exception directErr) {
+                    Logx.w(TAG, "direct geo rules fetch failed, trying Aether: " + directErr.getMessage());
+                    Prefs p = new Prefs(app);
+                    int sp = 0;
+                    try {
+                        AetherProcess ap = ensureAetherForClient(app, p, flowGen);
+                        sp = ap.socksPort();
+                        count = GeoRules.downloadLatest(app, "127.0.0.1", sp);
+                        ok = true;
+                        msg = count + " Iran IPv4 ranges updated";
+                    } finally {
+                        if (sp > 0) afterClientFlow(app, ok, sp);
+                    }
+                }
+            } catch (Throwable e) {
+                Logx.w(TAG, "geo rules update failed: " + e.getMessage());
+                msg = "Failed: " + ConnectionText.firstLine(e.getMessage());
+            }
+            final boolean fok = ok;
+            final String fm = msg;
+            final int fcount = count;
+            main.post(() -> {
+                try { cb.onDone(fok, fm, fcount); } catch (Throwable ignored) {}
+            });
+        }, "geo-rules-update").start();
     }
 
     // ------------------------------------------------------------------

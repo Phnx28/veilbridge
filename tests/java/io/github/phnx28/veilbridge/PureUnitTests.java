@@ -396,6 +396,45 @@ public class PureUnitTests {
                 "Prefs.saveAuth returns false when Keystore encryption fails");
         Prefs.setCipherForTests(null);
 
+        // 15. GeoRules CIDR parsing, complement subtraction, and Prefs bypassApps
+        long[] c1 = GeoRules.parseCidr("192.0.2.5/24");
+        check(c1 != null && "192.0.2.0".equals(GeoRules.formatIpv4(c1[0]))
+                && "192.0.2.255".equals(GeoRules.formatIpv4(c1[1])),
+                "GeoRules.parseCidr masks IPv4 network and broadcast bounds");
+        check(GeoRules.parseCidr("999.0.0.1/24") == null && GeoRules.parseCidr("1.2.3.4/33") == null,
+                "GeoRules.parseCidr rejects invalid IPv4 and prefix");
+
+        List<String> parsedIr = GeoRules.parseAmneziaJson("[{\"hostname\":\"2.57.3.0/24\",\"ip\":\"\"},{\"hostname\":\"bad\"}]");
+        check(parsedIr.size() == 1 && "2.57.3.0/24".equals(parsedIr.get(0)),
+                "GeoRules.parseAmneziaJson extracts valid CIDR hostnames and ignores invalid entries");
+
+        List<String> fullMinusNone = GeoRules.excludeCidrs(Collections.emptyList());
+        check(fullMinusNone.equals(Collections.singletonList("0.0.0.0/0")),
+                "GeoRules.excludeCidrs empty input keeps 0.0.0.0/0");
+        List<String> half = GeoRules.excludeCidrs(Arrays.asList("0.0.0.0/1"));
+        check(half.equals(Collections.singletonList("128.0.0.0/1")),
+                "GeoRules.excludeCidrs complements 0.0.0.0/1 cleanly");
+        List<String> merged = GeoRules.excludeCidrs(Arrays.asList("0.0.0.0/2", "64.0.0.0/2", "32.0.0.0/8"));
+        check(merged.equals(Collections.singletonList("128.0.0.0/1")),
+                "GeoRules.excludeCidrs merges overlapping and adjacent ranges");
+        List<String> singleOut = GeoRules.excludeCidrs(Collections.singletonList("192.0.2.0/24"));
+        boolean excludesSample = true;
+        long sampleIp = GeoRules.parseCidr("192.0.2.42/32")[0];
+        for (String r : singleOut) {
+            long[] b = GeoRules.parseCidr(r);
+            if (sampleIp >= b[0] && sampleIp <= b[1]) excludesSample = false;
+        }
+        check(excludesSample && singleOut.size() > 1,
+                "GeoRules.excludeCidrs excludes target IP from allowed routes");
+
+        Prefs pb = new Prefs(ctx);
+        check(!pb.bypassIran() && pb.bypassApps().isEmpty(),
+                "Prefs defaults bypassIran OFF and bypassApps empty");
+        pb.setBypassApps(new HashSet<>(Arrays.asList("ir.example.bank", "com.android.chrome")));
+        check(pb.bypassApps().contains("ir.example.bank") && pb.bypassApps().size() == 2,
+                "Prefs persists bypassApps StringSet as a defensive copy");
+        pb.setBypassApps(Collections.emptySet());
+
         System.out.println("ALL UNIT TESTS PASSED: " + passed + " checks");
     }
 }

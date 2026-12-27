@@ -2,6 +2,7 @@ package io.github.phnx28.veilbridge;
 
 import android.animation.ValueAnimator;
 import android.app.Activity;
+import android.app.AlertDialog;
 import android.content.Intent;
 import android.content.res.ColorStateList;
 import android.graphics.Typeface;
@@ -35,7 +36,7 @@ public final class MainActivity extends Activity implements TunnelManager.Listen
     private View statusDot, nodeDevice, nodeBridge, nodeHss, nodeExit;
     private RoutePathView routePath;
     private GradientDrawable nodeDeviceBg, nodeBridgeBg, nodeHssBg, nodeExitBg;
-    private Button btnConnect, btnErrorAction, btnLog;
+    private Button btnConnect, btnReconnect, btnErrorAction, btnLog;
     private LinearLayout connectLog, logRows, errorPanel;
     private TunnelManager manager;
     private Prefs prefs;
@@ -43,6 +44,7 @@ public final class MainActivity extends Activity implements TunnelManager.Listen
     private final ArrayDeque<LogEntry> logEntries = new ArrayDeque<>();
     private final SimpleDateFormat logTimeFmt = new SimpleDateFormat("HH:mm:ss", Locale.US);
     private String lastLogMessage = "";
+    private String promptedDivergeKey = "";
     private boolean renderedOnce;
     private boolean renderedOnceNotify;
     private Runnable errorActionTarget;
@@ -95,6 +97,7 @@ public final class MainActivity extends Activity implements TunnelManager.Listen
         nodeHss.setBackground(nodeHssBg);
         nodeExit.setBackground(nodeExitBg);
         btnConnect = findViewById(R.id.btnConnect);
+        btnReconnect = findViewById(R.id.btnReconnect);
         btnErrorAction = findViewById(R.id.btnErrorAction);
         btnLog = findViewById(R.id.tvLog);
         connectLog = findViewById(R.id.connectLog);
@@ -106,6 +109,7 @@ public final class MainActivity extends Activity implements TunnelManager.Listen
         animatePress(btnConnect);
 
         btnConnect.setOnClickListener(v -> onConnectClick());
+        btnReconnect.setOnClickListener(v -> startConnect());
         btnLog.setOnClickListener(v -> LogDialog.show(this, "VeilBridge log"));
         btnErrorAction.setOnClickListener(v -> {
             if (errorActionTarget != null) errorActionTarget.run();
@@ -178,6 +182,31 @@ public final class MainActivity extends Activity implements TunnelManager.Listen
         super.onResume();
         BottomNav.attach(this, BottomNav.TAB_TUNNEL);
         manager.setListener(this);
+        maybePromptReconnect();
+    }
+
+    private String currentSettingsKey() {
+        java.util.List<String> apps = new java.util.ArrayList<>(prefs.bypassApps());
+        java.util.Collections.sort(apps);
+        return prefs.mode() + "|" + prefs.sni() + "|" + prefs.scan() + "|" + prefs.noize()
+                + "|" + prefs.fragmentHello() + "|" + prefs.exitLoc() + "|" + prefs.location()
+                + "|" + prefs.bypassIran() + "|" + apps;
+    }
+
+    private void maybePromptReconnect() {
+        if (manager.state() != TunnelManager.State.CONNECTED || !settingsDiverged()) {
+            promptedDivergeKey = "";
+            return;
+        }
+        String key = currentSettingsKey();
+        if (key.equals(promptedDivergeKey)) return;
+        promptedDivergeKey = key;
+        new AlertDialog.Builder(this)
+                .setTitle("Reconnect to apply changes?")
+                .setMessage("Your settings or server location changed. Reconnect now to apply them.")
+                .setPositiveButton("Reconnect", (d, w) -> startConnect())
+                .setNegativeButton("Later", null)
+                .show();
     }
 
     @Override
@@ -231,9 +260,15 @@ public final class MainActivity extends Activity implements TunnelManager.Listen
     }
 
     private boolean settingsDiverged() {
-        return !prefs.sni().equals(manager.activeSni())
+        return !prefs.mode().equals(manager.activeModeSnap())
+                || !prefs.sni().equals(manager.activeSni())
                 || !prefs.scan().equals(manager.activeScan())
-                || !prefs.location().equals(manager.activeLocation());
+                || !prefs.noize().equals(manager.activeNoize())
+                || prefs.fragmentHello() != manager.activeFragment()
+                || !prefs.exitLoc().equals(manager.activeExitLoc())
+                || !prefs.location().equals(manager.activeLocation())
+                || prefs.bypassIran() != manager.activeBypassIran()
+                || !prefs.bypassApps().equals(manager.activeBypassApps());
     }
 
     private void setLocationBadge(TextView badge, String rawName, String label, String[] split) {
@@ -410,10 +445,12 @@ public final class MainActivity extends Activity implements TunnelManager.Listen
         errorActionTarget = null;
 
         if (state == TunnelManager.State.CONNECTED) {
+            boolean diverged = settingsDiverged();
             setStatusBadge("Protected", R.color.connected_rail);
             tvStatus.setText(R.string.connected);
             tvStatus.setTextColor(getColor(R.color.connected));
-            setSub(settingsDiverged() ? "Reconnect to apply new settings" : "");
+            setSub(diverged ? "Reconnect to apply new settings" : "");
+            btnReconnect.setVisibility(diverged ? View.VISIBLE : View.GONE);
             String ip = "";
             int sep = d.lastIndexOf(" · ");
             if (sep > 0) ip = d.substring(sep + 3).trim();
@@ -425,6 +462,7 @@ public final class MainActivity extends Activity implements TunnelManager.Listen
             logEntries.clear();
             lastLogMessage = "";
         } else if (state == TunnelManager.State.CONNECTING) {
+            btnReconnect.setVisibility(View.GONE);
             if (!renderedOnce || lastLogMessage.isEmpty() || !manager.isRunning()) {
                 logEntries.clear();
                 lastLogMessage = "";
@@ -449,6 +487,7 @@ public final class MainActivity extends Activity implements TunnelManager.Listen
             applyButton(R.string.cancel_connection, R.drawable.btn_connect_connecting, R.color.cta_connecting_ink);
             setFooterStatus("");
         } else if (state == TunnelManager.State.ERROR) {
+            btnReconnect.setVisibility(View.GONE);
             setStatusBadge("Failed", R.color.danger);
             tvStatus.setText(R.string.connection_failed);
             tvStatus.setTextColor(getColor(R.color.danger));
@@ -477,6 +516,7 @@ public final class MainActivity extends Activity implements TunnelManager.Listen
             applyButton(R.string.try_again, R.drawable.btn_connect_error, R.color.cta_error_ink);
             setFooterStatus("");
         } else if (noAccount) {
+            btnReconnect.setVisibility(View.GONE);
             setStatusBadge("No account", R.color.connecting);
             tvStatus.setText(R.string.not_signed_in);
             setSub("");
@@ -488,6 +528,7 @@ public final class MainActivity extends Activity implements TunnelManager.Listen
             logEntries.clear();
             lastLogMessage = "";
         } else {
+            btnReconnect.setVisibility(View.GONE);
             setStatusBadge("Idle", R.color.connecting);
             tvStatus.setText(R.string.route_standing_by);
             setSub("");
