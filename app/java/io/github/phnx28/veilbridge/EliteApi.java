@@ -1,6 +1,6 @@
 package io.github.phnx28.veilbridge;
 
-import android.util.Base64;
+import java.util.Base64;
 
 import org.json.JSONObject;
 
@@ -37,6 +37,7 @@ final class EliteApi {
     static final String APP_VERSION = "12.4.0";
     static final String SDK_VERSION = "6.1.1-RC2";
     static final String CARRIER_ID = "hss_unified";
+    static final String DEFAULT_TIMEZONE = "UTC";
     static final String SDAPI = "https://d3sdizpx54za7n.cloudfront.net/v1/sdapi";
     private static final Pattern HOSTNAME = Pattern.compile(
             "^(?=.{1,253}$)([A-Za-z0-9](?:[A-Za-z0-9-]{0,61}[A-Za-z0-9])?[.])*[A-Za-z0-9](?:[A-Za-z0-9-]{0,61}[A-Za-z0-9])?$");
@@ -83,7 +84,7 @@ final class EliteApi {
                 Proto.str(8, "en"),                     // language
                 Proto.str(9, signature),                // app signature(s)
                 Proto.str(10, eliteToken),              // elite token
-                Proto.str(14, java.util.TimeZone.getDefault().getID()),           // timezone
+                Proto.str(14, DEFAULT_TIMEZONE),                        // timezone
                 Proto.str(15, "US"),                    // store_country
                 Proto.str(16, "USD")                    // currency
         );
@@ -92,7 +93,7 @@ final class EliteApi {
     static String appSignatures(String deviceId) throws Exception {
         javax.crypto.Mac mac = javax.crypto.Mac.getInstance("HmacSHA512");
         mac.init(new SecretKeySpec(deviceId.getBytes(StandardCharsets.UTF_8), "HmacSHA512"));
-        return Base64.encodeToString(mac.doFinal(SIGNATURE.getBytes(StandardCharsets.UTF_8)), Base64.NO_WRAP);
+        return Base64.getEncoder().encodeToString(mac.doFinal(SIGNATURE.getBytes(StandardCharsets.UTF_8)));
     }
 
     // ------------------------------------------------------------------

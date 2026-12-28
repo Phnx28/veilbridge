@@ -26,7 +26,9 @@ final class GeoRules {
     static final String ASSET_NAME = "amnezia-ir-ipv4.json";
     private static final String FILE_NAME = "iran-ipv4.json";
     private static final long MAX_IPV4 = 0xFFFFFFFFL;
-    private static final int MIN_EXPECTED_RANGES = 100;
+    static final int MIN_EXPECTED_RANGES = 100;
+    static final int MIN_ALLOWED_PREFIX = 10;
+    static final long MAX_EXCLUDED_ADDRESSES = (MAX_IPV4 + 1L) / 20L; // 5% of IPv4 space
     private static final String TAG = "HssGeo";
 
     private GeoRules() {}
@@ -184,7 +186,59 @@ final class GeoRules {
         return allowed;
     }
 
-    /** Loads merged Iran IPv4 CIDRs to exclude from the VPN, or empty when disabled or unavailable. */
+    /** Returns the prefix length (0..32) of a valid IPv4 CIDR string, or -1 if invalid. */
+    static int prefixLength(String cidr) {
+        if (cidr == null) return -1;
+        String t = cidr.trim();
+        int slash = t.indexOf('/');
+        if (slash < 0) return parseCidr(t) != null ? 32 : -1;
+        if (parseCidr(t) == null) return -1;
+        try {
+            return Integer.parseInt(t.substring(slash + 1));
+        } catch (NumberFormatException e) {
+            return -1;
+        }
+    }
+
+    /**
+     * Validates and merges raw bypass CIDRs so a malformed or hostile list cannot
+     * exclude the whole internet (rejects broad prefixes, requires enough distinct
+     * merged ranges, and caps total excluded IPv4 address space).
+     */
+    static List<String> validateAndMerge(List<String> rawCidrs) throws IOException {
+        if (rawCidrs == null || rawCidrs.isEmpty()) {
+            throw new IOException("empty geo rules list");
+        }
+        List<String> valid = new ArrayList<>();
+        for (String c : rawCidrs) {
+            int prefix = prefixLength(c);
+            if (prefix < 0) {
+                throw new IOException("invalid CIDR entry in geo rules: " + c);
+            }
+            if (prefix < MIN_ALLOWED_PREFIX) {
+                throw new IOException("refusing overly broad bypass prefix /" + prefix + ": " + c);
+            }
+            valid.add(c.trim());
+        }
+        List<long[]> merged = mergeRanges(valid);
+        if (merged.size() < MIN_EXPECTED_RANGES) {
+            throw new IOException("unexpectedly few distinct Iran CIDR ranges: " + merged.size());
+        }
+        long total = 0L;
+        for (long[] r : merged) {
+            total += (r[1] - r[0] + 1L);
+            if (total > MAX_EXCLUDED_ADDRESSES) {
+                throw new IOException("Iran bypass list excludes too much IPv4 space: " + total);
+            }
+        }
+        List<String> out = new ArrayList<>();
+        for (long[] r : merged) {
+            appendRangeAsCidrs(r[0], r[1], out);
+        }
+        return out;
+    }
+
+    /** Loads validated, merged Iran IPv4 CIDRs to exclude, or empty when disabled/missing/invalid. */
     static List<String> loadExcludedCidrs(Context ctx, boolean bypassIran) {
         if (!bypassIran) return Collections.emptyList();
         File f = rulesFile(ctx);
@@ -195,12 +249,11 @@ final class GeoRules {
         try {
             String raw = new String(Files.readAllBytes(f.toPath()), StandardCharsets.UTF_8);
             List<String> cidrs = parseAmneziaJson(raw);
-            if (cidrs.isEmpty()) return Collections.emptyList();
-            List<String> merged = mergeCidrs(cidrs);
+            List<String> merged = validateAndMerge(cidrs);
             Logx.i(TAG, "Iran bypass loaded: raw=" + cidrs.size() + " mergedExcluded=" + merged.size());
             return merged;
         } catch (Exception e) {
-            Logx.w(TAG, "failed to load Iran rules: " + e.getMessage());
+            Logx.w(TAG, "failed to load Iran rules (falling back to full tunnel): " + e.getMessage());
             return Collections.emptyList();
         }
     }
@@ -260,9 +313,7 @@ final class GeoRules {
         if (dataResp.status != 200) throw new IOException("rules download HTTP " + dataResp.status);
         String body = new String(dataResp.body, StandardCharsets.UTF_8);
         List<String> cidrs = parseAmneziaJson(body);
-        if (cidrs.size() < MIN_EXPECTED_RANGES) {
-            throw new IOException("unexpectedly few Iran CIDR ranges: " + cidrs.size());
-        }
+        List<String> validated = validateAndMerge(cidrs);
         File target = rulesFile(ctx);
         File tmp = new File(target.getParentFile(), FILE_NAME + ".tmp");
         try (FileOutputStream fos = new FileOutputStream(tmp)) {
@@ -276,8 +327,8 @@ final class GeoRules {
             throw new IOException("cannot finalize geo rules file");
         }
         Prefs p = new Prefs(ctx);
-        p.setGeoRulesMeta(cidrs.size(), System.currentTimeMillis());
-        Logx.i(TAG, "updated Iran geo rules: " + cidrs.size() + " ranges");
-        return cidrs.size();
+        p.setGeoRulesMeta(validated.size(), System.currentTimeMillis());
+        Logx.i(TAG, "updated Iran geo rules: raw=" + cidrs.size() + " merged=" + validated.size());
+        return validated.size();
     }
 }

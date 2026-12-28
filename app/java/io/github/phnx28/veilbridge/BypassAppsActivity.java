@@ -23,6 +23,7 @@ import android.widget.TextView;
 
 import java.util.ArrayList;
 import java.util.Comparator;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Locale;
 import java.util.Set;
@@ -206,17 +207,26 @@ public final class BypassAppsActivity extends Activity {
             PackageManager pm = getPackageManager();
             List<ApplicationInfo> installed = pm.getInstalledApplications(0);
             List<AppEntry> loaded = new ArrayList<>();
+            Set<String> installedPkgs = new HashSet<>();
             for (ApplicationInfo ai : installed) {
                 if (ai == null || self.equals(ai.packageName)) continue;
+                installedPkgs.add(ai.packageName);
                 boolean sys = (ai.flags & ApplicationInfo.FLAG_SYSTEM) != 0;
                 CharSequence cs = pm.getApplicationLabel(ai);
                 String label = cs == null ? ai.packageName : cs.toString().trim();
                 if (label.isEmpty()) label = ai.packageName;
                 loaded.add(new AppEntry(ai.packageName, label, sys));
             }
+            BypassPackages.PruneResult pruned = BypassPackages.pruneMissing(prefs.bypassApps(), installedPkgs, self);
             loaded.sort(Comparator.comparing((AppEntry a) -> a.label.toLowerCase(Locale.US)));
             runOnUiThread(() -> {
                 if (isFinishing() || isDestroyed()) return;
+                if (!pruned.removed.isEmpty()) {
+                    selected.clear();
+                    selected.addAll(pruned.keep);
+                    prefs.setBypassApps(selected);
+                    updateCount();
+                }
                 allApps.clear();
                 allApps.addAll(loaded);
                 progress.setVisibility(View.GONE);

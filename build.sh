@@ -23,7 +23,7 @@
 #   BUILD_TOOLS_VERSION              default 36.0.0
 #   API_LEVEL                        platform android.jar level, default 36
 #   MIN_SDK / TARGET_SDK             default 29 / 34
-#   VERSION_CODE / VERSION_NAME      default 4 / 0.3.1
+#   VERSION_CODE / VERSION_NAME      default 5 / 0.3.2
 #   ABIS                             default "arm64-v8a" (space-separated list)
 #   PACKAGE_NAME                     expected manifest package, default io.github.phnx28.veilbridge
 #   JNI_DIR                          extra native libs dir with <abi>/*.so
@@ -76,8 +76,8 @@ ANDROID_JAR="$SDK/platforms/android-$API_LEVEL/android.jar"
 
 MIN_SDK="${MIN_SDK:-29}"
 TARGET_SDK="${TARGET_SDK:-34}"
-VERSION_CODE="${VERSION_CODE:-4}"
-VERSION_NAME="${VERSION_NAME:-0.3.1}"
+VERSION_CODE="${VERSION_CODE:-5}"
+VERSION_NAME="${VERSION_NAME:-0.3.2}"
 ABIS="${ABIS:-arm64-v8a}"
 JNI_DIR="${JNI_DIR:-$ROOT/jniLibs}"
 EXPECTED_PACKAGE="${PACKAGE_NAME:-io.github.phnx28.veilbridge}"
@@ -212,6 +212,11 @@ fetch() { # url dest sha256
 fetch "$ANNOTATION_URL" "$ANNOTATION_JAR" "9aab326d9492800991854360ac248f493ce7f7c3183519309b78ace9e240f6f6"
 fetch "$COLLECTION_URL" "$COLLECTION_JAR" "632a0e5407461de774409352940e292a291037724207a787820c77daf7d33b72"
 
+TUNNEL_AAR_SHA256="2b9c16db026496123e4db695d26d03d1958a201096c7c4c89b21077dc70f3119"
+if ! check_sha "$TUNNEL_AAR_SHA256" "$TUNNEL_AAR"; then
+  echo "ERROR: SHA-256 mismatch for $TUNNEL_AAR (expected $TUNNEL_AAR_SHA256)" >&2
+  exit 1
+fi
 TUNNEL_DIR="$BUILD/tunnel"
 mkdir -p "$TUNNEL_DIR"
 unzip -oq "$TUNNEL_AAR" -d "$TUNNEL_DIR"

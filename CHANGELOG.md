@@ -2,6 +2,21 @@
 
 Changes to VeilBridge, written in plain language.
 
+## [0.3.2] - 2026-12-28
+
+### Fixed
+- **Uninstalled bypassed apps no longer break Connect** — missing apps are now skipped and removed from the saved bypass list automatically when connecting and when opening **Bypass apps**.
+- **Safer Iran bypass list checks** — downloaded and saved geo rules now reject overly broad IP ranges (broader than `/10`), require at least 100 distinct merged ranges, and cap total excluded IPv4 space at 5%. Invalid files fall back to the full tunnel instead of disabling the VPN.
+- **Health monitoring and Aether crash recovery** — VeilBridge now checks that Aether is still running and monitors WireGuard handshake/traffic health, automatically restarting Aether (up to 3 consecutive attempts) or showing an error instead of staying stuck on **Connected**.
+- **Shutdown race guard on reconnect/refresh** — waits for the previous `VpnService` to finish destroying before bringing up the next tunnel so it cannot tear down the new connection.
+- **Relay leak on Reconnect** — stops the previous local UDP relay whenever a new connection starts or replaces it, preventing leftover background threads and sockets.
+- **Neutral timezone sent to Hotspot Shield** — sends `UTC` instead of the phone's real local timezone during account sign-in and login requests.
+
+### Changed
+- **Faster recovery on network switches** — watches underlying Wi-Fi/mobile changes (ignoring VPN interfaces, debounced) and re-associates the UDP relay right away instead of waiting for timeouts.
+- **Verified WireGuard AAR checksum** — `build.sh` now checks `lib/tunnel.aar`'s SHA-256 and `THIRD_PARTY_NOTICES.md` records its hash.
+- **Cleaner tunnel code and expanded tests** — split `TunnelManager` into smaller focused classes (`BypassPackages`, `HssSession`, `TunnelHealth`, `NetworkMonitor`, `WgBackendController`) and expanded the pure JVM test suite from 114 to 152 checks.
+
 ## [0.3.1] - 2026-12-28
 
 ### Fixed
@@ -38,6 +53,7 @@ Changes to VeilBridge, written in plain language.
 - New adaptive launcher icon and updated in-app logo mark.
 - Plain-language README with links to all open-source projects used.
 
+[0.3.2]: https://github.com/Phnx28/veilbridge/releases/tag/v0.3.2
 [0.3.1]: https://github.com/Phnx28/veilbridge/releases/tag/v0.3.1
 [0.3]: https://github.com/Phnx28/veilbridge/releases/tag/v0.3
 [0.2]: https://github.com/Phnx28/veilbridge/releases/tag/v0.2

@@ -4,8 +4,14 @@ import java.io.File;
 import java.util.*;
 public class Context {
     public static final int MODE_PRIVATE = 0;
+    public static final String CONNECTIVITY_SERVICE = "connectivity";
     public final Map<String, Map<String, Object>> stores = new HashMap<>();
     public String filesDir = "/tmp/veilbridge-test-files";
+    public String packageName = "io.github.phnx28.veilbridge";
+    public android.content.pm.PackageManager packageManager = new android.content.pm.PackageManager();
+    public String getPackageName() { return packageName; }
+    public android.content.pm.PackageManager getPackageManager() { return packageManager; }
+    public Object getSystemService(String name) { return null; }
     public File getFilesDir() { File f = new File(filesDir); f.mkdirs(); return f; }
     public File getCacheDir() { File f = new File(filesDir + "-cache"); f.mkdirs(); return f; }
     public ApplicationInfo getApplicationInfo() { ApplicationInfo a = new ApplicationInfo(); a.nativeLibraryDir = filesDir + "/native"; return a; }

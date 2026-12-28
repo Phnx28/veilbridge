@@ -23,6 +23,39 @@ final class UdpRelay {
     private static final int WG_KEEPALIVE_LEN = 32;
     static final long STARVE_TIMEOUT_MS = 45_000L;
 
+    /** Tracks the active relay so replacing or clearing it always stops the previous instance. */
+    static final class Slot<T> {
+        private T current;
+        private final java.util.function.Consumer<T> stopper;
+
+        Slot(java.util.function.Consumer<T> stopper) {
+            this.stopper = stopper;
+        }
+
+        synchronized T current() {
+            return current;
+        }
+
+        T replace(T next) {
+            T prev;
+            synchronized (this) {
+                prev = current;
+                current = next;
+            }
+            if (prev != null && prev != next) stopper.accept(prev);
+            return next;
+        }
+
+        void clear() {
+            T prev;
+            synchronized (this) {
+                prev = current;
+                current = null;
+            }
+            if (prev != null) stopper.accept(prev);
+        }
+    }
+
     static boolean isStarved(long firstUnansweredDataSend, long now, long timeoutMs) {
         return firstUnansweredDataSend > 0 && (now - firstUnansweredDataSend) >= timeoutMs;
     }
@@ -34,6 +67,7 @@ final class UdpRelay {
     private final int listenPort;
 
     private volatile boolean running;
+    private volatile boolean forceReassoc;
     private Thread thread;
     private Selector selector;
     private DatagramChannel local;
@@ -88,6 +122,17 @@ final class UdpRelay {
             try { t.join(1500); } catch (InterruptedException ignored) { Thread.currentThread().interrupt(); }
         }
         closeAll();
+    }
+
+    /** Triggers an immediate SOCKS5 UDP re-association (e.g. after a network switch). */
+    void requestReassociate() {
+        forceReassoc = true;
+        Selector s = selector;
+        if (s != null) s.wakeup();
+    }
+
+    boolean isReassocRequested() {
+        return forceReassoc;
     }
 
     int localPort() {
@@ -148,9 +193,14 @@ final class UdpRelay {
                 if (clientAddr != null && now - lastClientPacket >= 300000L) {
                     clientAddr = null;
                 }
-                // Re-associate only when real non-keepalive traffic has gone unanswered for 45s after its first send.
+                // Re-associate on network change or when non-keepalive traffic has gone unanswered for 45s.
+                boolean forced = forceReassoc;
+                if (forced) {
+                    forceReassoc = false;
+                    nextAssocAttempt = 0;
+                }
                 boolean starved = isStarved(firstUnansweredDataSend, now, STARVE_TIMEOUT_MS);
-                if ((relay == null || starved) && now >= nextAssocAttempt) {
+                if ((relay == null || starved || forced) && now >= nextAssocAttempt) {
                     associate();
                 }
                 long selectMs = 5000L;

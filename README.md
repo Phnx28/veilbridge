@@ -51,7 +51,7 @@ export KEYSTORE_PASS=change-me
 
 The output file is `out/VeilBridge.apk`. To sign with your own keystore file instead, point `SIGNING_PROPS` to a file outside the repository containing `storeFile`, `storePassword`, `keyAlias`, and `keyPassword`.
 
-You can override build defaults with `VERSION_CODE` (`4`), `VERSION_NAME` (`0.3.1`), `MIN_SDK` (`29`), `TARGET_SDK` (`34`), and `ABIS` (`arm64-v8a`).
+You can override build defaults with `VERSION_CODE` (`5`), `VERSION_NAME` (`0.3.2`), `MIN_SDK` (`29`), `TARGET_SDK` (`34`), and `ABIS` (`arm64-v8a`).
 
 ## Run tests
 
@@ -66,7 +66,7 @@ The tests need only Python and a JDK (no Android SDK or phone). The script downl
 Thank you to the projects and authors that make VeilBridge possible:
 
 - [CluvexStudio/Aether](https://github.com/CluvexStudio/Aether) — provides the bridge engine (`v2.5.0`, unmodified). Licensed under AGPL-3.0.
-- [WireGuard Android](https://git.zx2c4.com/wireguard-android/) — provides the WireGuard VPN tunnel library (`lib/tunnel.aar`, unmodified). Licensed under Apache-2.0.
+- [WireGuard Android](https://git.zx2c4.com/wireguard-android/) — provides the WireGuard VPN tunnel library (`lib/tunnel.aar`, unmodified, SHA-256 verified by `build.sh`). Licensed under Apache-2.0.
 - [AndroidX](https://github.com/androidx/androidx) — `annotation-jvm` and `collection` helper libraries. Licensed under Apache-2.0.
 - [Be Vietnam Pro](https://github.com/bettergui/BeVietnamPro) — app UI font. Licensed under SIL OFL 1.1.
 - [Instrument Serif](https://github.com/Instrument/instrument-serif) — heading and title font. Licensed under SIL OFL 1.1.

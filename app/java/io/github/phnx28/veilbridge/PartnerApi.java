@@ -77,24 +77,30 @@ final class PartnerApi {
         return o;
     }
 
-    /** /user/login with auth_method=elite and the VPNAuth PARTNER JWT. */
-    JSONObject login(String jwt, String authMethod, String deviceId) throws Exception {
+    /** Builds form-encoded body for /user/login (uses fixed neutral timezone). */
+    static String loginFormBody(String jwt, String authMethod, String deviceId) throws Exception {
         StringBuilder f = new StringBuilder();
         f.append("auth_method=").append(enc(authMethod));
         f.append("&access_token=").append(enc(jwt));
         f.append("&device_id=").append(enc(deviceId));
         f.append("&device_type=Android");
         f.append("&device_name=").append(enc("SM-G991B"));
-        f.append("&country=US&locale=en&tz=").append(enc(java.util.TimeZone.getDefault().getID()));
+        f.append("&country=US&locale=en&tz=").append(enc(EliteApi.DEFAULT_TIMEZONE));
         f.append("&carrier_id=").append(enc(EliteApi.CARRIER_ID));
         f.append("&app_version=").append(enc(EliteApi.APP_VERSION));
         f.append("&sdk_version=").append(enc(EliteApi.SDK_VERSION));
         f.append("&app=").append(enc(EliteApi.APP_PACKAGE));
         f.append("&signatures=").append(enc(EliteApi.SIGNATURE));
         f.append("&app_signatures=").append(enc(EliteApi.appSignatures(deviceId)));
+        return f.toString();
+    }
+
+    /** /user/login with auth_method=elite and the VPNAuth PARTNER JWT. */
+    JSONObject login(String jwt, String authMethod, String deviceId) throws Exception {
+        String form = loginFormBody(jwt, authMethod, deviceId);
         Map<String, String> h = baseHeaders();
         Http.Response r = Http.request("POST", baseUrl + "/user/login", h,
-                f.toString().getBytes(StandardCharsets.UTF_8), proxyHost, proxyPort, 30000);
+                form.getBytes(StandardCharsets.UTF_8), proxyHost, proxyPort, 30000);
         return json(r, "login");
     }
 

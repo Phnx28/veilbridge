@@ -12,6 +12,8 @@
 
 - Project: https://www.wireguard.com/ and https://git.zx2c4.com/wireguard-android/
 - License: Apache License 2.0 (full text in `lib/LICENSE-tunnel-apache2.txt`). Unmodified AAR.
+- Pinned SHA-256 (verified by `build.sh`): `2b9c16db026496123e4db695d26d03d1958a201096c7c4c89b21077dc70f3119`.
+- Version metadata: not recorded inside the AAR's `aar-metadata.properties` (manifest copyright 2017–2025 WireGuard LLC).
 
 ## AndroidX Annotation and Collection
 

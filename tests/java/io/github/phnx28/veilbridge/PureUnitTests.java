@@ -427,9 +427,9 @@ public class PureUnitTests {
         check(excludesSample && singleOut.size() > 1,
                 "GeoRules.excludeCidrs excludes target IP from allowed routes");
 
-        // Regression test: GeoRules.loadExcludedCidrs merges adjacent/overlapping Iran ranges
-        // for API 33+ excludeRoute(), and loadAllowedIps keeps pure IPv4 complements (no ::/0,
-        // because netd rejects ::/0 without an IPv6 interface address).
+        // Regression test: GeoRules.loadExcludedCidrs validates + merges Iran ranges
+        // for API 33+ excludeRoute(), fails closed on invalid/small/broad files, and
+        // loadAllowedIps keeps pure IPv4 complements (no ::/0).
         java.io.File geoDir = java.nio.file.Files.createTempDirectory("vb-georules-test").toFile();
         Context geoCtx = new Context();
         geoCtx.filesDir = geoDir.getAbsolutePath();
@@ -440,15 +440,61 @@ public class PureUnitTests {
                             .getBytes(StandardCharsets.UTF_8));
             check(GeoRules.loadExcludedCidrs(geoCtx, false).isEmpty(),
                     "GeoRules.loadExcludedCidrs returns empty when bypassIran is off");
-            List<String> excl = GeoRules.loadExcludedCidrs(geoCtx, true);
-            check(excl.equals(Collections.singletonList("192.0.2.0/24")),
-                    "GeoRules.loadExcludedCidrs merges adjacent excluded IPv4 ranges");
-            List<String> offIps = GeoRules.loadAllowedIps(geoCtx, false);
-            check(offIps.equals(Collections.singletonList("0.0.0.0/0")),
+            check(GeoRules.loadExcludedCidrs(geoCtx, true).isEmpty(),
+                    "GeoRules.loadExcludedCidrs fails closed on undersized saved list");
+            check(GeoRules.loadAllowedIps(geoCtx, false).equals(Collections.singletonList("0.0.0.0/0")),
                     "GeoRules.loadAllowedIps keeps 0.0.0.0/0 when bypassIran is off");
+
+            // Build 110 non-adjacent /24 ranges plus one adjacent pair (198.51.100.0/25 + .128/25)
+            StringBuilder validJson = new StringBuilder("[");
+            List<String> validRaw = new ArrayList<>();
+            for (int i = 0; i < 110; i++) {
+                String c = "2." + (i * 2) + ".0.0/24";
+                validRaw.add(c);
+                if (i > 0) validJson.append(',');
+                validJson.append("{\"hostname\":\"").append(c).append("\",\"ip\":\"\"}");
+            }
+            validJson.append(",{\"hostname\":\"198.51.100.0/25\",\"ip\":\"\"}");
+            validJson.append(",{\"hostname\":\"198.51.100.128/25\",\"ip\":\"\"}]");
+            java.nio.file.Files.write(rulesFile.toPath(), validJson.toString().getBytes(StandardCharsets.UTF_8));
+            List<String> excl = GeoRules.loadExcludedCidrs(geoCtx, true);
+            check(excl.size() == 111 && excl.contains("198.51.100.0/24"),
+                    "GeoRules.loadExcludedCidrs accepts valid list and merges adjacent ranges");
             List<String> onIps = GeoRules.loadAllowedIps(geoCtx, true);
             check(!onIps.contains("::/0") && !onIps.contains("0.0.0.0/0") && onIps.size() > 1,
                     "GeoRules.loadAllowedIps returns IPv4-only complement routes without ::/0");
+
+            // Reject 100 copies of 0.0.0.0/0
+            List<String> allZero = Collections.nCopies(100, "0.0.0.0/0");
+            expectIOE(() -> GeoRules.validateAndMerge(allZero),
+                    "GeoRules rejects 100 copies of 0.0.0.0/0", "overly broad");
+
+            // Reject broad /9 mixed with valid /24s
+            List<String> withBroad = new ArrayList<>(validRaw);
+            withBroad.add("100.0.0.0/9");
+            expectIOE(() -> GeoRules.validateAndMerge(withBroad),
+                    "GeoRules rejects /9 prefix even alongside valid /24s", "overly broad");
+
+            // Reject 150 duplicate copies of one /24
+            expectIOE(() -> GeoRules.validateAndMerge(Collections.nCopies(150, "2.57.3.0/24")),
+                    "GeoRules rejects duplicate /24 entries below distinct minimum", "unexpectedly few");
+
+            // Reject 100 non-adjacent /10 blocks (>5% of IPv4 space)
+            List<String> tooLarge = new ArrayList<>();
+            for (int a = 0; a < 200; a += 2) tooLarge.add(a + ".0.0.0/10");
+            expectIOE(() -> GeoRules.validateAndMerge(tooLarge),
+                    "GeoRules rejects list exceeding 5% IPv4 exclusion cap", "too much IPv4 space");
+
+            // Saved file containing 0.0.0.0/0 falls back to full tunnel on load
+            StringBuilder evilJson = new StringBuilder("[");
+            for (int i = 0; i < 100; i++) {
+                if (i > 0) evilJson.append(',');
+                evilJson.append("{\"hostname\":\"0.0.0.0/0\",\"ip\":\"\"}");
+            }
+            evilJson.append(']');
+            java.nio.file.Files.write(rulesFile.toPath(), evilJson.toString().getBytes(StandardCharsets.UTF_8));
+            check(GeoRules.loadExcludedCidrs(geoCtx, true).isEmpty(),
+                    "GeoRules.loadExcludedCidrs falls back to full tunnel on hostile saved file");
         } finally {
             rulesFile.delete();
             geoDir.delete();
@@ -461,6 +507,142 @@ public class PureUnitTests {
         check(pb.bypassApps().contains("ir.example.bank") && pb.bypassApps().size() == 2,
                 "Prefs persists bypassApps StringSet as a defensive copy");
         pb.setBypassApps(Collections.emptySet());
+
+        // 16. Fixed neutral timezone in EliteApi and PartnerApi (#5)
+        java.util.TimeZone origTz = java.util.TimeZone.getDefault();
+        try {
+            java.util.TimeZone.setDefault(java.util.TimeZone.getTimeZone("Asia/Tehran"));
+            byte[] di = EliteApi.deviceInfo("deadbeef", "tok", EliteApi.SIGNATURE);
+            Map<Integer, List<Proto.Field>> diFields = Proto.parse(di);
+            String sentTz = new String(Proto.getBytes(diFields, 14), StandardCharsets.UTF_8);
+            check("UTC".equals(sentTz), "EliteApi.deviceInfo sends UTC regardless of device timezone");
+            String loginForm = PartnerApi.loginFormBody("jwt123", "elite", "dev-1");
+            check(loginForm.contains("&tz=UTC&") && !loginForm.contains("Tehran"),
+                    "PartnerApi.loginFormBody sends tz=UTC regardless of device timezone");
+        } finally {
+            java.util.TimeZone.setDefault(origTz);
+        }
+        check(PartnerApi.isValidCredentialHost("vpn.example.com")
+                && !PartnerApi.isValidCredentialHost("127.0.0.1")
+                && !PartnerApi.isValidCredentialHost("vpn.example.com/evil"),
+                "PartnerApi.isValidCredentialHost allows public hostnames and rejects loopback/paths");
+
+        // 17. BypassPackages missing-app pruning (#6)
+        BypassPackages.PruneResult pr = BypassPackages.pruneMissing(
+                new HashSet<>(Arrays.asList("com.installed.app", "com.removed.app", "io.github.phnx28.veilbridge", "")),
+                new HashSet<>(Collections.singletonList("com.installed.app")),
+                "io.github.phnx28.veilbridge");
+        check(pr.keep.equals(Collections.singleton("com.installed.app"))
+                && pr.removed.contains("com.removed.app")
+                && pr.removed.contains("io.github.phnx28.veilbridge"),
+                "BypassPackages.pruneMissing keeps installed apps and removes missing/self entries");
+
+        Context pkgCtx = new Context();
+        pkgCtx.packageManager.installed.add("ir.bank.present");
+        Prefs pp = new Prefs(pkgCtx);
+        pp.setBypassApps(new HashSet<>(Arrays.asList("ir.bank.present", "ir.bank.deleted")));
+        Set<String> kept = BypassPackages.pruneUninstalled(pkgCtx, pp);
+        check(kept.equals(Collections.singleton("ir.bank.present"))
+                && pp.bypassApps().equals(Collections.singleton("ir.bank.present")),
+                "BypassPackages.pruneUninstalled removes deleted app from Prefs");
+
+        // 18. TunnelHealth evaluation and recovery limits (#2)
+        TunnelHealth th = new TunnelHealth();
+        th.onTunnelUp(1_000L);
+        check(th.check(false, 1_000L, 0L, 0L, 2_000L) == TunnelHealth.Status.DEAD_AETHER,
+                "TunnelHealth flags dead Aether immediately");
+        check(th.check(true, 0L, 0L, 0L, 10_000L) == TunnelHealth.Status.OK,
+                "TunnelHealth allows initial handshake grace window");
+        check(th.check(true, 0L, 0L, 0L, 1_000L + TunnelHealth.INITIAL_HANDSHAKE_GRACE_MS)
+                == TunnelHealth.Status.STALE_HANDSHAKE,
+                "TunnelHealth flags missing initial handshake after grace window");
+        th.onTunnelUp(1_000L);
+        check(th.check(true, 10_000L, 100L, 100L, 10_000L + TunnelHealth.HANDSHAKE_STALE_MS + 10_000L)
+                == TunnelHealth.Status.OK,
+                "TunnelHealth stays OK when tunnel is idle with no new unanswered TX");
+        check(th.check(true, 10_000L, 200L, 100L, 200_000L) == TunnelHealth.Status.OK,
+                "TunnelHealth allows unanswered TX inside grace window");
+        check(th.check(true, 10_000L, 300L, 100L, 200_000L + TunnelHealth.UNANSWERED_TX_GRACE_MS)
+                == TunnelHealth.Status.STALE_HANDSHAKE,
+                "TunnelHealth flags stale handshake with unanswered outbound TX");
+        check(th.check(true, 10_000L, 300L, 250L, 260_000L) == TunnelHealth.Status.OK,
+                "TunnelHealth clears unanswered TX timer when RX advances");
+        th.recordRecoveryAttempt();
+        th.recordRecoveryAttempt();
+        th.check(true, 265_000L, 300L, 300L, 270_000L);
+        check(th.consecutiveRecoveries() == 0,
+                "TunnelHealth resets recovery counter on fresh handshake with RX");
+        check(th.recordRecoveryAttempt() == 1 && th.canRecover()
+                && th.recordRecoveryAttempt() == 2 && th.canRecover()
+                && th.recordRecoveryAttempt() == 3 && !th.canRecover(),
+                "TunnelHealth caps consecutive recoveries at 3");
+
+        // 19. UdpRelay.Slot stop-on-replace and re-associate request (M1 & M2)
+        List<String> stopped = new ArrayList<>();
+        UdpRelay.Slot<String> slot = new UdpRelay.Slot<>(stopped::add);
+        slot.clear();
+        check(stopped.isEmpty(), "UdpRelay.Slot clear on empty slot is a no-op");
+        slot.replace("r1");
+        slot.replace("r1");
+        check(stopped.isEmpty() && "r1".equals(slot.current()),
+                "UdpRelay.Slot replacing with same instance does not stop it");
+        slot.replace("r2");
+        check(stopped.equals(Collections.singletonList("r1")) && "r2".equals(slot.current()),
+                "UdpRelay.Slot replace stops previous instance (prevents Reconnect leak)");
+        slot.clear();
+        check(stopped.equals(Arrays.asList("r1", "r2")) && slot.current() == null,
+                "UdpRelay.Slot clear stops active instance");
+
+        UdpRelay probeRelay = new UdpRelay("127.0.0.1", 1, "127.0.0.1", 2, 0);
+        check(!probeRelay.isReassocRequested(), "UdpRelay starts without forced re-associate");
+        probeRelay.requestReassociate();
+        check(probeRelay.isReassocRequested(), "UdpRelay.requestReassociate sets flag");
+
+        // 20. NetworkMonitor debounce logic (M2)
+        check(!NetworkMonitor.shouldTriggerChange(-1L, 10L, 0L, 5_000L, NetworkMonitor.DEBOUNCE_MS),
+                "NetworkMonitor ignores initial network callback");
+        check(!NetworkMonitor.shouldTriggerChange(10L, 10L, 0L, 5_000L, NetworkMonitor.DEBOUNCE_MS),
+                "NetworkMonitor ignores duplicate network handle");
+        check(NetworkMonitor.shouldTriggerChange(10L, 20L, 0L, 5_000L, NetworkMonitor.DEBOUNCE_MS),
+                "NetworkMonitor triggers on underlying network switch");
+        check(!NetworkMonitor.shouldTriggerChange(20L, 30L, 5_000L, 5_500L, NetworkMonitor.DEBOUNCE_MS),
+                "NetworkMonitor debounces rapid network flap");
+        check(NetworkMonitor.shouldTriggerChange(20L, 30L, 5_000L, 6_600L, NetworkMonitor.DEBOUNCE_MS),
+                "NetworkMonitor triggers again after debounce window");
+
+        // 21. HssSession pure helpers (M3)
+        HssSession.Session hs = new HssSession.Session();
+        hs.ttl = 900;
+        check(HssSession.refreshMillis(hs) == 810_000, "HssSession.refreshMillis subtracts 90s from TTL");
+        hs.ttl = 30;
+        check(HssSession.refreshMillis(hs) == 60_000, "HssSession.refreshMillis clamps minimum to 60s");
+        String jwtPayload = java.util.Base64.getUrlEncoder().withoutPadding()
+                .encodeToString("{\"sub\":\"user-42\"}".getBytes(StandardCharsets.UTF_8));
+        check("user-42".equals(HssSession.jwtSub("hdr." + jwtPayload + ".sig")),
+                "HssSession.jwtSub extracts sub from unpadded URL-safe JWT");
+        boolean badJwtThrew = false;
+        try { HssSession.jwtSub("not-a-jwt"); } catch (Exception expected) { badJwtThrew = true; }
+        check(badJwtThrew, "HssSession.jwtSub rejects malformed JWT");
+        check(HssSession.isAuthRejected(new PartnerApi.HttpStatusError(401, "unauth"))
+                && HssSession.isAuthRejected(new PartnerApi.HttpStatusError(403, "denied"))
+                && !HssSession.isAuthRejected(new PartnerApi.HttpStatusError(500, "boom"))
+                && HssSession.isAuthRejected(new PartnerApi.PartnerError("TOKEN_EXPIRED"))
+                && !HssSession.isAuthRejected(new PartnerApi.PartnerError("SERVER_BUSY")),
+                "HssSession.isAuthRejected distinguishes auth failures from transient errors");
+        Prefs.setCipherForTests(new Prefs.Cipher() {
+            public String encrypt(String plain) { return "enc:" + plain; }
+            public String decrypt(String encoded) { return encoded.startsWith("enc:") ? encoded.substring(4) : encoded; }
+        });
+        Context authCtx = new Context();
+        Prefs ap = new Prefs(authCtx);
+        check(HssSession.savedAuth(ap, "127.0.0.1", 1819) == null,
+                "HssSession.savedAuth returns null when missing token/base");
+        ap.saveAuth("tok-abc", "https://partner.example.com");
+        HssSession.Auth auth = HssSession.savedAuth(ap, "127.0.0.1", 1819);
+        check(auth != null && "tok-abc".equals(auth.accessToken)
+                && "https://partner.example.com".equals(auth.partnerBase),
+                "HssSession.savedAuth reconstructs saved PartnerApi auth");
+        Prefs.setCipherForTests(null);
 
         System.out.println("ALL UNIT TESTS PASSED: " + passed + " checks");
     }
